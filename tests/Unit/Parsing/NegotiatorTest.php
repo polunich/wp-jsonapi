@@ -26,16 +26,23 @@ use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Polunich\WpJsonApi\Codec\DigitsCodec;
 use Polunich\WpJsonApi\Error\ErrorCode;
 use Polunich\WpJsonApi\Error\ErrorDescription;
 use Polunich\WpJsonApi\Error\JsonApiException;
 use Polunich\WpJsonApi\Http\Headers;
 use Polunich\WpJsonApi\Http\MediaType;
 use Polunich\WpJsonApi\Http\ServerRequest;
+use Polunich\WpJsonApi\Metadata\AtomicRoute;
+use Polunich\WpJsonApi\Metadata\GeneratedRoute;
+use Polunich\WpJsonApi\Metadata\OperationRoute;
+use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Parsing\CursorProfile;
 use Polunich\WpJsonApi\Parsing\Negotiation;
 use Polunich\WpJsonApi\Parsing\Negotiator;
+use Polunich\WpJsonApi\Routing\PathParameter;
 use Polunich\WpJsonApi\Routing\RouteKind;
+use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;
 use ReflectionClass;
 
 /**
@@ -1030,9 +1037,33 @@ final class NegotiatorTest extends TestCase
         return MediaType::parse($text) ?? throw new InvalidArgumentException($text);
     }
 
-    private static function negotiate(ServerRequest $request, RouteKind $route): Negotiation
+    private static function negotiate(ServerRequest $request, RouteKind $kind): Negotiation
     {
-        return (new Negotiator())->negotiateRoute($request, $route);
+        return (new Negotiator())->negotiateRoute($request, self::route($kind));
+    }
+
+    /**
+     * the negotiation reads only what the route kind decides,
+     * so the type, the relationship, the id parameter and the path are placeholders
+     */
+    private static function route(RouteKind $kind): GeneratedRoute
+    {
+        if ($kind === RouteKind::Atomic) {
+            return new AtomicRoute(Samples::atomicRoute());
+        }
+
+        return new OperationRoute(
+            match ($kind) {
+                RouteKind::Collection => OperationKind::FetchCollection,
+                RouteKind::Resource => OperationKind::FetchResource,
+                RouteKind::Related => OperationKind::FetchRelated,
+                RouteKind::Relationship => OperationKind::FetchRelationship,
+            },
+            'pets',
+            $kind->addressesRelationship() ? 'owner' : null,
+            $kind->addressesId() ? new PathParameter('id', new DigitsCodec()) : null,
+            ['pets'],
+        );
     }
 
     /**

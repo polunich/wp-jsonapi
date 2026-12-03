@@ -38,6 +38,8 @@ use Polunich\WpJsonApi\Server\Server;
 use Polunich\WpJsonApi\Testing\JsonApiAssertions;
 use Polunich\WpJsonApi\Tests\Fixtures\Api\FixtureApi;
 use Polunich\WpJsonApi\Tests\Fixtures\Api\InMemoryStore;
+use Polunich\WpJsonApi\Tests\Fixtures\Api\PetOwnedAlreadyMapper;
+use Polunich\WpJsonApi\Tests\Fixtures\Api\PetReservedMapper;
 use Polunich\WpJsonApi\Tests\Fixtures\Api\PetsApi;
 use Polunich\WpJsonApi\Tests\Fixtures\Api\RecordingLogger;
 use stdClass;
@@ -613,6 +615,65 @@ final class ResponseDocumentsTest extends TestCase
         );
     }
 
+    /**
+     * customer 2 owns pet 2 already.
+     * the contract lists 409 for an endpoint that reads a to-one body, declared or not,
+     * so this checks the response of the mapper, not that a declaration reaches the contract:
+     * the 423 of a reserved pet checks that
+     */
+    public function testTheStatusOfAnExceptionMapperOfThePluginMatchesTheContract(): void
+    {
+        [$status, $document, $contentType] = self::send(
+            self::server(),
+            'POST',
+            '/pets/2/adopt',
+            [],
+            ['content-type' => self::JSON_API],
+            '{"data": {"type": "customers", "id": "2"}}',
+        );
+
+        self::assertSame(409, $status, $document);
+        self::assertSame(PetOwnedAlreadyMapper::CODE, self::firstErrorCode($document));
+        self::assertResponseMatchesContract(
+            GeneratedOpenApiTest::CONTRACT,
+            '/pets/2/adopt',
+            'POST',
+            $status,
+            $contentType,
+            $document,
+        );
+    }
+
+    /**
+     * the contract lists 423 by the declaration of the type alone,
+     * so losing it fails here once the contract is built again
+     */
+    public function testAStatusOnlyTheDeclarationListsMatchesTheContract(): void
+    {
+        $store = InMemoryStore::seeded();
+        $store->reserve('3');
+
+        [$status, $document, $contentType] = self::send(
+            FixtureApi::server($store, new AllowAny(), new RecordingLogger()),
+            'DELETE',
+            '/pets/3',
+            [],
+            [],
+            '',
+        );
+
+        self::assertSame(PetReservedMapper::STATUS, $status, $document);
+        self::assertSame(PetReservedMapper::CODE, self::firstErrorCode($document));
+        self::assertResponseMatchesContract(
+            GeneratedOpenApiTest::CONTRACT,
+            '/pets/3',
+            'DELETE',
+            $status,
+            $contentType,
+            $document,
+        );
+    }
+
     public function testEveryPageOfACursorPaginationMatchesTheContract(): void
     {
         $server = self::server();
@@ -654,6 +715,19 @@ final class ResponseDocumentsTest extends TestCase
     private static function server(): Server
     {
         return FixtureApi::server(InMemoryStore::seeded(), new AllowAny(), new RecordingLogger());
+    }
+
+    private static function firstErrorCode(string $document): mixed
+    {
+        $decoded = json_decode($document, true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertIsArray($decoded);
+        $errors = $decoded['errors'] ?? null;
+        self::assertIsArray($errors);
+        $error = $errors[0] ?? null;
+        self::assertIsArray($error);
+
+        return $error['code'] ?? null;
     }
 
     /**

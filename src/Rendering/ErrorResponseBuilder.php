@@ -37,6 +37,7 @@ use Polunich\WpJsonApi\Http\Headers;
 use Polunich\WpJsonApi\Http\MediaType;
 use Polunich\WpJsonApi\Http\Response;
 use Polunich\WpJsonApi\Http\ServerRequest;
+use Polunich\WpJsonApi\Http\StatusCode;
 use Polunich\WpJsonApi\Metadata\LanguageSources;
 use Polunich\WpJsonApi\Text\Printable;
 
@@ -50,10 +51,8 @@ use Polunich\WpJsonApi\Text\Printable;
  * since a throw here would leave the request with no response at all.
  *
  * header fields: `Content-Type` always, as an error response always carries a document;
- * `Vary` as a success to the same request would carry; `Allow` on a 405 alone;
- * `Accept` on a 415 alone, listing the media types the route reads,
- * as the field "can be used to indicate which media types would have been accepted in the request"
- * (RFC 9110, section 15.5.16), and absent where the route reads none.
+ * `Vary` as a success to the same request would carry;
+ * and the fields `Http\StatusCode::fieldsOf()` ties to the status.
  * no `Content-Language`: a text comes from a catalog the project may replace,
  * or from the description itself, so its language is unknown.
  * no `ETag`, `Location` or `Content-Location`:
@@ -63,10 +62,6 @@ use Polunich\WpJsonApi\Text\Printable;
  */
 final readonly class ErrorResponseBuilder
 {
-    private const METHOD_NOT_ALLOWED = 405;
-
-    private const UNSUPPORTED_MEDIA_TYPE = 415;
-
     public function __construct(
         private ErrorFactory $errors,
         private DocumentEncoder $encoder,
@@ -76,40 +71,27 @@ final readonly class ErrorResponseBuilder
     /**
      * a null `$contentType` means the request failed before or inside the negotiation,
      * which the library responds to with the bare JSON:API media type.
-     * `$operationPosition` is zero-based, and null outside an atomic request.
-     * a 405 must carry `Allow` (RFC 9110, 15.5.6),
-     * so without `$allowedMethods` it writes the empty value:
-     * the resource allows no methods (RFC 9110, 10.2.1)
+     * `$operationPosition` is zero-based, and null outside an atomic request
      *
      * @param ServerRequest   $request            `Vary` is read off it
      * @param list<string>    $allowedMethods     the methods of the target resource
-     * @param list<MediaType> $acceptedMediaTypes the media types of the content the route reads
+     * @param list<MediaType> $readableMediaTypes the media types of the content the target reads
      *
      * @throws InvalidArgumentException when the position is negative,
-     *                                  methods come with a status other than 405,
      *                                  a method is no token (RFC 9110, 9),
-     *                                  a method repeats,
-     *                                  or media types come with a status other than 415
+     *                                  or a method repeats
      */
     public function response(
         JsonApiException $error,
         ServerRequest $request,
         ?MediaType $contentType,
+        array $allowedMethods,
+        array $readableMediaTypes,
         ?int $operationPosition = null,
-        array $allowedMethods = [],
-        array $acceptedMediaTypes = [],
     ): Response {
         $status = $error->status();
 
-        self::checkMethods($status, $allowedMethods);
-
-        if ($acceptedMediaTypes !== [] && $status !== self::UNSUPPORTED_MEDIA_TYPE) {
-            throw new InvalidArgumentException(sprintf(
-                'the Accept field is written on a 415 and on no other status, and this response carries %d'
-                . ' (RFC 9110 15.5.16)',
-                $status,
-            ));
-        }
+        self::checkMethods($allowedMethods);
 
         $objects = array_map(
             function (ErrorDescription $description) use ($status, $operationPosition): ErrorObject {
@@ -136,53 +118,48 @@ final readonly class ErrorResponseBuilder
             FieldName::VARY => ResponseBuilder::vary($this->languageSources, $request),
         ]);
 
-        if ($status === self::METHOD_NOT_ALLOWED) {
-            // one line: `Allow = #method` is a comma-separated list (RFC 9110, 10.2.1),
-            // unlike the challenges below
-            $headers = $headers->with(FieldName::ALLOW, implode(', ', $allowedMethods));
-        }
-
-        if ($acceptedMediaTypes !== []) {
-            $accepted = array_map(static function (MediaType $mediaType): string {
-                return $mediaType->toHeaderValue();
-            }, $acceptedMediaTypes);
-            $headers = $headers->with(FieldName::ACCEPT, implode(', ', $accepted));
-        }
-
-        if ($error instanceof UnauthorizedException) {
-            foreach ($error->challenges() as $challenge) {
-                // a line per challenge:
+        foreach (StatusCode::fieldsOf($status, $readableMediaTypes) as $field) {
+            $headers = match ($field) {
+                // one line per challenge:
                 // several on one line "might not be interoperable" (RFC 9110, 11.6.1)
-                $headers = $headers->withAdded(FieldName::WWW_AUTHENTICATE, $challenge->toHeaderValue());
-            }
+                FieldName::WWW_AUTHENTICATE => self::withChallenges($headers, $error),
+                // one line: `Allow = #method` is a comma-separated list (RFC 9110, 10.2.1)
+                FieldName::ALLOW => $headers->with(FieldName::ALLOW, implode(', ', $allowedMethods)),
+                FieldName::ACCEPT => $headers->with(FieldName::ACCEPT, implode(', ', array_map(
+                    static function (MediaType $mediaType): string {
+                        return $mediaType->toHeaderValue();
+                    },
+                    $readableMediaTypes,
+                ))),
+            };
         }
 
         return new Response($status, $headers, $this->encoder->encode($document));
     }
 
+    private static function withChallenges(Headers $headers, JsonApiException $error): Headers
+    {
+        if (!$error instanceof UnauthorizedException) {
+            return $headers;
+        }
+
+        foreach ($error->challenges() as $challenge) {
+            $headers = $headers->withAdded(FieldName::WWW_AUTHENTICATE, $challenge->toHeaderValue());
+        }
+
+        return $headers;
+    }
+
     /**
      * `Allow` lists "the set of methods advertised as supported by the target resource"
-     * (RFC 9110, 10.2.1), so each method is a token and stands once;
-     * the library writes the field on a 405 alone
+     * (RFC 9110, 10.2.1), so each method is a token and stands once
      *
      * @param list<string> $methods
      *
      * @throws InvalidArgumentException
      */
-    private static function checkMethods(int $status, array $methods): void
+    private static function checkMethods(array $methods): void
     {
-        if ($methods === []) {
-            return;
-        }
-
-        if ($status !== self::METHOD_NOT_ALLOWED) {
-            throw new InvalidArgumentException(sprintf(
-                'the Allow field is written on a 405 and on no other status, and this response carries'
-                . ' %d (RFC 9110 15.5.6)',
-                $status,
-            ));
-        }
-
         $seen = [];
 
         foreach ($methods as $method) {

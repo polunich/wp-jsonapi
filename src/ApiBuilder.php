@@ -69,7 +69,8 @@ use Throwable;
  * so `build()` and `Api::openApiJson()` run where WordPress is not loaded.
  *
  * the builder is mutable, so a call on a line of its own is not lost.
- * a setting is written once and a second write throws.
+ * a setting is written once and a second write throws,
+ * as does a second error response of one status.
  * resources, operators and exception mappers are added one by one; `build()` refuses a duplicate.
  * `resource()`, `operator()`, `languageSources()` and `transactionBoundary()`
  * build their declaration on the spot, so a later change to it does not reach the API.
@@ -119,6 +120,9 @@ final class ApiBuilder
     private ?NamingPolicy $namingPolicy = null;
 
     private ?bool $strictQueryParameterNames = null;
+
+    /** @var array<int, string> status => description */
+    private array $errorResponses = [];
 
     /**
      * @internal a declaration starts with `JsonApi::api()`
@@ -395,6 +399,31 @@ final class ApiBuilder
     }
 
     /**
+     * an error response listed on every operation of the contract,
+     * under the rules of `Declaration\Endpoint::errorResponse()`,
+     * for a status that can arise anywhere:
+     * one a mapper returns for an exception every store may throw,
+     * or one an authentication filter of the project raises.
+     * where an operation declares the status too, both descriptions stand, the API's first.
+     * a status only some operations respond with is declared on those
+     *
+     * @param int    $status      4xx or 5xx, which `build()` checks
+     * @param string $description what the status means on every operation; never empty
+     *
+     * @throws InvalidArgumentException when an error response of that status is written twice
+     */
+    public function errorResponse(int $status, string $description): self
+    {
+        if (array_key_exists($status, $this->errorResponses)) {
+            throw WrittenTwice::refusal($this->declaration(), sprintf('an error response of %d', $status));
+        }
+
+        $this->errorResponses[$status] = $description;
+
+        return $this;
+    }
+
+    /**
      * puts the exception chain of a 500 into its `meta`; for development only
      *
      * @throws InvalidArgumentException when the choice is written twice
@@ -470,6 +499,7 @@ final class ApiBuilder
             $this->languageSources ?? new LanguageSources([LanguageSourceMetadata::acceptLanguage()]),
             $this->namingPolicy ?? NamingPolicy::SnakeCase,
             $this->strictQueryParameterNames ?? true,
+            $this->errorResponses,
         );
         $logger = $this->logger ?? new ErrorLogLogger($this->name);
         $server = Server::compose(

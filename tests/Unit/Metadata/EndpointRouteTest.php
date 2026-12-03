@@ -26,6 +26,8 @@ use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\DigitsCodec;
+use Polunich\WpJsonApi\Metadata\Endpoint\BodyMetadata;
+use Polunich\WpJsonApi\Metadata\Endpoint\BodyShapeKind;
 use Polunich\WpJsonApi\Metadata\EndpointRoute;
 use Polunich\WpJsonApi\Metadata\OperationRoute;
 use Polunich\WpJsonApi\Operation\OperationKind;
@@ -94,6 +96,16 @@ final class EndpointRouteTest extends TestCase
                 ['pets'],
             ),
         );
+    }
+
+    public function testTheRouteAppliesTheExtensionsAndReadsTheMediaTypesOfItsEndpoint(): void
+    {
+        $endpoint = Samples::endpoint(body: new BodyMetadata(BodyShapeKind::ToOne, 'customers', null, null));
+        $route = new EndpointRoute($endpoint);
+
+        self::assertSame($endpoint->extensions(), $route->extensions());
+        self::assertEquals($endpoint->readableMediaTypes(), $route->readableMediaTypes());
+        self::assertSame([], (new EndpointRoute(Samples::endpoint()))->readableMediaTypes());
     }
 
     public function testAMessageNamesTheRouteByItsEndpoint(): void

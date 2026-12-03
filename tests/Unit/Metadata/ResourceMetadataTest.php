@@ -97,6 +97,7 @@ final class ResourceMetadataTest extends TestCase
                 ['queryParameters', 'array'],
                 ['securitySchemes', 'array'],
                 ['path', '?array'],
+                ['errorResponses', 'array'],
             ],
             array_map(
                 static function (ReflectionParameter $parameter): array {
@@ -218,13 +219,79 @@ final class ResourceMetadataTest extends TestCase
      */
     public static function versionPolicies(): iterable
     {
-        $accessor = static function (Pet $pet): string {
-            return $pet->version;
-        };
-
         yield 'no version' => [null, false];
-        yield 'a version, preconditions optional' => [new VersionPolicy($accessor, false), false];
-        yield 'a version, preconditions required' => [new VersionPolicy($accessor, true), true];
+        yield 'a version, preconditions optional' => [self::versionPolicy(false), false];
+        yield 'a version, preconditions required' => [self::versionPolicy(true), true];
+    }
+
+    #[DataProvider('ifMatchRequirements')]
+    public function testAConditionalWriteRequiresIfMatchWhereTheTypeRequiresPreconditions(
+        OperationKind $kind,
+        ?VersionPolicy $policy,
+        bool $required,
+    ): void {
+        self::assertSame($required, Samples::resource('pets', versionPolicy: $policy)->requiresIfMatch($kind));
+    }
+
+    /**
+     * @return iterable<string, array{OperationKind, ?VersionPolicy, bool}>
+     */
+    public static function ifMatchRequirements(): iterable
+    {
+        yield 'a delete of a type that requires preconditions' => [
+            OperationKind::DeleteResource,
+            self::versionPolicy(true),
+            true,
+        ];
+        yield 'a delete of a type whose preconditions are optional' => [
+            OperationKind::DeleteResource,
+            self::versionPolicy(false),
+            false,
+        ];
+        yield 'a delete of a type without a version' => [OperationKind::DeleteResource, null, false];
+        yield 'a create, which addresses no existing resource' => [
+            OperationKind::CreateResource,
+            self::versionPolicy(true),
+            false,
+        ];
+    }
+
+    #[DataProvider('entityTagComparisons')]
+    public function testAKindComparesAnEntityTagWhereTheTypeDeclaresAVersion(
+        OperationKind $kind,
+        ?VersionPolicy $policy,
+        bool $compares,
+    ): void {
+        self::assertSame($compares, Samples::resource('pets', versionPolicy: $policy)->comparesEntityTag($kind));
+    }
+
+    /**
+     * @return iterable<string, array{OperationKind, ?VersionPolicy, bool}>
+     */
+    public static function entityTagComparisons(): iterable
+    {
+        yield 'a delete of a versioned type' => [OperationKind::DeleteResource, self::versionPolicy(false), true];
+        yield 'a delete of a type without a version' => [OperationKind::DeleteResource, null, false];
+        yield 'a create of a versioned type' => [OperationKind::CreateResource, self::versionPolicy(false), false];
+    }
+
+    #[DataProvider('entityTagResponses')]
+    public function testAKindCarriesAnEntityTagWhereTheTypeDeclaresAVersion(
+        OperationKind $kind,
+        ?VersionPolicy $policy,
+        bool $carries,
+    ): void {
+        self::assertSame($carries, Samples::resource('pets', versionPolicy: $policy)->carriesEntityTag($kind));
+    }
+
+    /**
+     * @return iterable<string, array{OperationKind, ?VersionPolicy, bool}>
+     */
+    public static function entityTagResponses(): iterable
+    {
+        yield 'a create of a versioned type' => [OperationKind::CreateResource, self::versionPolicy(false), true];
+        yield 'a create of a type without a version' => [OperationKind::CreateResource, null, false];
+        yield 'a delete of a versioned type' => [OperationKind::DeleteResource, self::versionPolicy(false), false];
     }
 
     #[DataProvider('impossibleTypes')]
@@ -1068,6 +1135,13 @@ final class ResourceMetadataTest extends TestCase
         self::assertSame(3, self::resource(maxIncludeDepth: 3)->maxIncludeDepth);
     }
 
+    private static function versionPolicy(bool $preconditionsRequired): VersionPolicy
+    {
+        return new VersionPolicy(static function (Pet $pet): string {
+            return $pet->version;
+        }, $preconditionsRequired);
+    }
+
     private static function except(OperationKind $kind): RouteExclusion
     {
         return RouteExclusion::except(RouteOwner::Resource, [$kind], 'type "pets"');
@@ -1141,6 +1215,41 @@ final class ResourceMetadataTest extends TestCase
 
         self::assertSame([$nearBy, $minAge], $pets->queryParametersOf(OperationKind::FetchCollection));
         self::assertSame([], $pets->queryParametersOf(OperationKind::FetchResource));
+    }
+
+    public function testErrorResponsesOfReturnsTheResponsesOfOneKind(): void
+    {
+        $pets = Samples::resource('pets', capabilities: [Capability::CollectionReader], errorResponses: [
+            OperationKind::FetchCollection->value => [503 => 'the store is down', 429 => 'too many readings'],
+        ]);
+
+        self::assertSame(
+            [503 => 'the store is down', 429 => 'too many readings'],
+            $pets->errorResponsesOf(OperationKind::FetchCollection),
+        );
+        self::assertSame([], $pets->errorResponsesOf(OperationKind::FetchResource));
+    }
+
+    public function testRefusesAnErrorResponseForAKindOfARelationshipRoute(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('type "pets" declares error responses for fetch_related, which is no route of'
+            . ' its own: a relationship declares the error responses of its routes with its own errorResponse()');
+
+        Samples::resource('pets', relationships: [Samples::toMany('tags', 'tags')], errorResponses: [
+            OperationKind::FetchRelated->value => [410 => 'the tags left the store'],
+        ]);
+    }
+
+    public function testRefusesAnErrorResponseForAKindTheTypeDoesNotEnable(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('type "pets" declares error responses for create_resource, which it does not'
+            . ' enable');
+
+        Samples::resource('pets', errorResponses: [
+            OperationKind::CreateResource->value => [423 => 'the listing is frozen'],
+        ]);
     }
 
     public function testRefusesAQueryParameterForAKindOfARelationshipRoute(): void

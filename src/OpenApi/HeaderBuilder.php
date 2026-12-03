@@ -49,9 +49,10 @@ final readonly class HeaderBuilder
             FieldName::CONTENT_LANGUAGE => self::header($this->contentLanguageText()),
             FieldName::VARY => self::header($this->varyText()),
             FieldName::ETAG => self::header(
-                'the entity tag of the selected representation, which a conditional write sends back in'
-                . ' If-Match. a response to a request with include carries none, since its query'
-                . ' selects another representation',
+                'the entity tag of the selected representation, which a conditional request sends back in If-Match'
+                . ' or If-None-Match. a response to a request with include carries none, since its query selects'
+                . ' another representation, and nor does a response to a request that negotiates a media type'
+                . ' other than JSON:API',
             ),
             FieldName::LOCATION => self::header(
                 'the self link of the resource the request created [spec, Creating Resources]',
@@ -65,6 +66,12 @@ final readonly class HeaderBuilder
             FieldName::WWW_AUTHENTICATE => self::header(
                 'the authentication schemes that apply to this request, at least one of them [primary:'
                 . ' RFC 9110 15.5.2]',
+                true,
+            ),
+            FieldName::ALLOW => self::header(
+                'the methods the target resource supports, which a 405 the project\'s code responds with carries:'
+                . ' "The origin server MUST generate an Allow header field in a 405 response" [primary: RFC 9110'
+                . ' 15.5.6]',
                 true,
             ),
             FieldName::ACCEPT => self::header(

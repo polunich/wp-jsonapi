@@ -119,6 +119,7 @@ final class Samples
      *                                                       as the constructor demands
      * @param array<value-of<OperationKind>, list<QueryParameterMetadata>> $queryParameters
      * @param array<value-of<OperationKind>, list<SecurityScheme>> $securitySchemes
+     * @param array<value-of<OperationKind>, array<int, string>> $errorResponses
      */
     public static function toOne(
         string $name,
@@ -131,6 +132,7 @@ final class Samples
         ?WriteRule $writeRule = null,
         array $queryParameters = [],
         array $securitySchemes = [],
+        array $errorResponses = [],
     ): RelationshipMetadata {
         $excluded ??= RouteExclusion::none(RouteOwner::Relationship);
 
@@ -153,6 +155,7 @@ final class Samples
             false,
             $queryParameters,
             $securitySchemes,
+            $errorResponses,
         );
     }
 
@@ -160,6 +163,7 @@ final class Samples
      * @param list<RelationshipUpdate>                                     $updates
      * @param array<value-of<OperationKind>, list<QueryParameterMetadata>> $queryParameters
      * @param array<value-of<OperationKind>, list<SecurityScheme>>         $securitySchemes
+     * @param array<value-of<OperationKind>, array<int, string>>           $errorResponses
      */
     public static function toMany(
         string $name,
@@ -173,6 +177,7 @@ final class Samples
         ?WriteRule $writeRule = null,
         array $queryParameters = [],
         array $securitySchemes = [],
+        array $errorResponses = [],
     ): RelationshipMetadata {
         return new RelationshipMetadata(
             $name,
@@ -191,6 +196,7 @@ final class Samples
             false,
             $queryParameters,
             $securitySchemes,
+            $errorResponses,
         );
     }
 
@@ -208,6 +214,7 @@ final class Samples
      * @param array<value-of<OperationKind>, list<SecurityScheme>> $securitySchemes
      * @param ?list<string>                          $path          the path of the type,
      *                                                              `[$type]` when null
+     * @param array<value-of<OperationKind>, array<int, string>> $errorResponses
      */
     public static function resource(
         string $type,
@@ -228,6 +235,7 @@ final class Samples
         ?string $description = null,
         array $securitySchemes = [],
         ?array $path = null,
+        array $errorResponses = [],
     ): ResourceMetadata {
         $excluded ??= RouteExclusion::none(RouteOwner::Resource);
         $bound = $excluded->excludes(OperationKind::FetchResource)
@@ -275,6 +283,7 @@ final class Samples
             $queryParameters,
             $securitySchemes,
             $path,
+            $errorResponses,
         );
     }
 
@@ -309,6 +318,7 @@ final class Samples
      * @param ?list<SecurityScheme>         $securitySchemes
      * @param ?Sort                         $defaultSort      of a page response
      * @param ?PaginationPolicy             $paginationPolicy of a page response
+     * @param array<int, string>            $errorResponses
      */
     public static function endpoint(
         string $name = 'adoptPet',
@@ -329,6 +339,7 @@ final class Samples
         ?array $securitySchemes = null,
         ?Sort $defaultSort = null,
         ?PaginationPolicy $paginationPolicy = null,
+        array $errorResponses = [],
     ): EndpointMetadata {
         foreach (array_keys($bindings) as $parameter) {
             $codecs[$parameter] ??= new DigitsCodec();
@@ -354,12 +365,14 @@ final class Samples
             $securitySchemes,
             $defaultSort,
             $paginationPolicy,
+            $errorResponses,
         );
     }
 
     /**
      * @param list<string>          $types
      * @param ?list<SecurityScheme> $securitySchemes
+     * @param array<int, string>    $errorResponses
      */
     public static function atomicRoute(
         array $types = ['pets'],
@@ -368,6 +381,7 @@ final class Samples
         ?string $tag = null,
         ?string $description = null,
         ?array $securitySchemes = null,
+        array $errorResponses = [],
     ): AtomicRouteMetadata {
         return new AtomicRouteMetadata(
             $name,
@@ -376,6 +390,7 @@ final class Samples
             $tag,
             $description,
             $securitySchemes,
+            $errorResponses,
         );
     }
 

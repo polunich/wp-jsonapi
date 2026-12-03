@@ -610,6 +610,45 @@ final class ApiBuilderTest extends TestCase
         $builder->build();
     }
 
+    public function testAnErrorResponseOfTheApiStandsOnEveryOperation(): void
+    {
+        $paths = self::contractMember(self::builder()->errorResponse(503, 'the store is down')->build(), 'paths');
+        $operations = 0;
+
+        foreach ($paths as $path => $item) {
+            self::assertIsArray($item);
+
+            foreach ($item as $method => $operation) {
+                if ($method === 'parameters') {
+                    continue;
+                }
+
+                self::assertIsArray($operation);
+                $responses = $operation['responses'] ?? null;
+                self::assertIsArray($responses);
+                $unavailable = $responses['503'] ?? null;
+                self::assertIsArray($unavailable);
+                self::assertSame('the store is down', $unavailable['description'] ?? null, $method . ' ' . $path);
+                ++$operations;
+            }
+        }
+
+        self::assertGreaterThan(0, $operations);
+    }
+
+    public function testAnErrorResponseOfOneStatusIsWrittenOnce(): void
+    {
+        $builder = self::builder()->errorResponse(503, 'the store is down');
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(sprintf(
+            'the API "%s" declares an error response of 503 twice, and each part of a declaration is written once',
+            PetsApi::NAME,
+        ));
+
+        $builder->errorResponse(503, 'the store is closed');
+    }
+
     /**
      * `ApiMetadata` refuses only an empty name, so a message escapes it
      */

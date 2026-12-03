@@ -653,6 +653,37 @@ final class MediaTypeTest extends TestCase
         ];
     }
 
+    #[DataProvider('overlaps')]
+    public function testTwoRangesOverlapWhereOneMediaTypeIsAdmittedByBoth(
+        string $range,
+        string $other,
+        bool $expected,
+    ): void {
+        $ranges = MediaType::parseList($range . ', ' . $other);
+        self::assertNotNull($ranges);
+        self::assertCount(2, $ranges);
+
+        self::assertSame($expected, $ranges[0]->overlaps($ranges[1]));
+        self::assertSame($expected, $ranges[1]->overlaps($ranges[0]));
+    }
+
+    /**
+     * @return array<string, array{string, string, bool}>
+     */
+    public static function overlaps(): array
+    {
+        return [
+            'one type' => ['text/csv', 'TEXT/CSV', true],
+            'a type and one of its parameters' => ['text/csv', 'text/csv;header=present', true],
+            'the parameters of each' => ['text/csv;charset=utf-8', 'text/csv;header=present', true],
+            'one parameter of two values' => ['text/csv;header=present', 'text/csv;header=absent', false],
+            'another subtype' => ['text/csv', 'text/plain', false],
+            'the wildcard of its type' => ['text/*', 'text/csv;header=present', true],
+            'the wildcard of another type' => ['image/*', 'text/csv', false],
+            'the full wildcard and a type wildcard' => ['*/*', 'text/*', true],
+        ];
+    }
+
     public function testTheMoreSpecificRangeHasTheHigherPrecedence(): void
     {
         $ranges = MediaType::parseList('*/*, text/*, text/plain, text/plain;format=flowed');

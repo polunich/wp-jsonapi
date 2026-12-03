@@ -67,6 +67,7 @@ final class HeaderBuilderTest extends TestCase
                 'Location',
                 'Content-Location',
                 'WWW-Authenticate',
+                'Allow',
                 'Accept',
                 'Content-Disposition',
                 'Content-Length',
@@ -74,13 +75,25 @@ final class HeaderBuilderTest extends TestCase
             array_keys($headers),
         );
 
-        foreach (['Location', 'Content-Location', 'WWW-Authenticate', 'Accept'] as $always) {
+        foreach (['Location', 'Content-Location', 'WWW-Authenticate', 'Allow', 'Accept'] as $always) {
             self::assertTrue(SchemaMembers::object($headers, $always)->required);
         }
 
         foreach (['Content-Language', 'Vary', 'ETag'] as $sometimes) {
             self::assertObjectNotHasProperty('required', SchemaMembers::object($headers, $sometimes));
         }
+    }
+
+    public function testETagNamesTheResponsesThatCarryNone(): void
+    {
+        $description = SchemaMembers::text(
+            SchemaMembers::object((new HeaderBuilder(self::petstore()))->headers(), 'ETag'),
+            'description',
+        );
+
+        self::assertStringContainsString('sends back in If-Match or If-None-Match', $description);
+        self::assertStringContainsString('a response to a request with include carries none', $description);
+        self::assertStringContainsString('a request that negotiates a media type other than JSON:API', $description);
     }
 
     /**

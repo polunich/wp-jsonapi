@@ -30,18 +30,13 @@ use Polunich\WpJsonApi\Http\FieldName;
 use Polunich\WpJsonApi\Http\MediaType;
 use Polunich\WpJsonApi\Http\Method;
 use Polunich\WpJsonApi\Http\ServerRequest;
+use Polunich\WpJsonApi\Metadata\GeneratedRoute;
 use Polunich\WpJsonApi\Query\Pagination\Strategy;
 use Polunich\WpJsonApi\Routing\RouteKind;
 
 /**
  * negotiates the response media type of a request: `Accept` first, then `Content-Type`,
  * so 406 comes before 415.
- *
- * a route is described by four facts: the extensions it applies,
- * whether a read of it pages its primary data, the media types of the content it reads,
- * and the representations it responds in.
- * a generated route responds with JSON:API alone and reads JSON:API content with its extensions
- * (`extensionsOf()`, `pagesOn()`, `readableOn()`).
  *
  * what is applied depends on the route and on the request's `Accept`, method and page parameters,
  * so requests that negotiate alike share one entity tag.
@@ -55,26 +50,28 @@ use Polunich\WpJsonApi\Routing\RouteKind;
 final readonly class Negotiator
 {
     /**
-     * in `$readable` and `$representations`, the JSON:API media type stands for its documents
+     * a JSON:API entry of `$readableMediaTypes` or `$representations` stands for any document:
+     * its `ext` and `profile` come from `$extensions` and the request, never from the entry
      *
-     * @param list<string>              $extensions      the extensions the route applies
-     * @param bool                      $pages           whether a read pages its primary data
-     * @param list<MediaType>           $readable        the content media types the route reads
-     * @param non-empty-list<MediaType> $representations the response media types, in declared order
+     * @param list<string>              $extensions         the extensions the route applies
+     * @param bool                      $pages              whether a read pages its primary data
+     * @param list<MediaType>           $readableMediaTypes the content media types the route reads
+     * @param non-empty-list<MediaType> $representations    the response media types,
+     *                                                      in declared order
      *
      * @throws NotAcceptableException        when `Accept` admits no representation of the route
-     * @throws UnsupportedMediaTypeException when the route reads no content of that media type
+     * @throws UnsupportedMediaTypeException when the route does not read the content's media type
      */
     public function negotiate(
         ServerRequest $request,
         array $extensions,
         bool $pages,
-        array $readable,
+        array $readableMediaTypes,
         array $representations,
     ): Negotiation {
         [$picked, $served] = self::pick($request->headers->line(FieldName::ACCEPT), $extensions, $representations);
 
-        self::checkContent($request, $extensions, $readable);
+        self::checkContent($request, $extensions, $readableMediaTypes);
 
         if (!$picked->isJsonApi()) {
             return new Negotiation($picked);
@@ -90,46 +87,18 @@ final readonly class Negotiator
     }
 
     /**
-     * the negotiation of a generated route, which responds with JSON:API alone:
-     * its route kind states the other three facts
-     *
      * @throws NotAcceptableException        when `Accept` admits no JSON:API representation
-     * @throws UnsupportedMediaTypeException when the route reads no content of that media type
+     * @throws UnsupportedMediaTypeException when the route does not read the content's media type
      */
-    public function negotiateRoute(ServerRequest $request, RouteKind $route): Negotiation
+    public function negotiateRoute(ServerRequest $request, GeneratedRoute $route): Negotiation
     {
         return $this->negotiate(
             $request,
-            self::extensionsOf($route),
-            self::pagesOn($route),
-            self::readableOn($route),
+            $route->extensions(),
+            self::pagesOn($route->routeKind),
+            $route->readableMediaTypes(),
             [MediaType::jsonApi()],
         );
-    }
-
-    /**
-     * the media types of the content a generated route reads: JSON:API with the route's extensions.
-     * a generated route of a kind that reads no content, a read or a delete,
-     * leaves content of that media type unread rather than refusing it
-     *
-     * @return list<MediaType>
-     */
-    public static function readableOn(RouteKind $route): array
-    {
-        return [MediaType::jsonApi(self::extensionsOf($route))];
-    }
-
-    /**
-     * the route's extensions, never the client's.
-     * the atomic extension named on another route is refused with 406 or 415,
-     * and an atomic route applies it even to an `Accept` without it,
-     * since `ext` in `Accept` can only require an extension
-     *
-     * @return list<string>
-     */
-    public static function extensionsOf(RouteKind $route): array
-    {
-        return $route === RouteKind::Atomic ? [MediaType::ATOMIC_EXTENSION] : [];
     }
 
     public static function pagesOn(RouteKind $route): bool
@@ -316,15 +285,14 @@ final readonly class Negotiator
      * the content "is in a format not supported by this method on the target resource".
      * JSON:API content on a route that reads it, with a parameter besides `ext` and `profile`,
      * or an unsupported or a missing extension, gets an error object per reason.
-     * another media type is read where a readable one admits it: the same type and subtype,
-     * and each of its parameters in the content's media type
+     * another media type is read where a readable one admits it
      *
      * @param list<string>    $extensions
-     * @param list<MediaType> $readable
+     * @param list<MediaType> $readableMediaTypes
      *
      * @throws UnsupportedMediaTypeException when the route does not read the content's media type
      */
-    private static function checkContent(ServerRequest $request, array $extensions, array $readable): void
+    private static function checkContent(ServerRequest $request, array $extensions, array $readableMediaTypes): void
     {
         if (!$request->hasContent()) {
             return;
@@ -333,7 +301,7 @@ final readonly class Negotiator
         $line = $request->headers->line(FieldName::CONTENT_TYPE);
         $mediaType = $line === null ? null : MediaType::parse($line);
 
-        if ($mediaType !== null && $mediaType->isJsonApi() && self::readsJsonApi($readable)) {
+        if ($mediaType !== null && $mediaType->isJsonApi() && self::readsJsonApi($readableMediaTypes)) {
             $descriptions = self::report($mediaType, $extensions, FieldName::CONTENT_TYPE);
 
             if ($descriptions === []) {
@@ -347,7 +315,7 @@ final readonly class Negotiator
             return;
         }
 
-        foreach ($readable as $candidate) {
+        foreach ($readableMediaTypes as $candidate) {
             if ($mediaType !== null && !$candidate->isJsonApi() && $candidate->admits($mediaType)) {
                 return;
             }
@@ -359,11 +327,11 @@ final readonly class Negotiator
     }
 
     /**
-     * @param list<MediaType> $readable
+     * @param list<MediaType> $readableMediaTypes
      */
-    private static function readsJsonApi(array $readable): bool
+    private static function readsJsonApi(array $readableMediaTypes): bool
     {
-        foreach ($readable as $mediaType) {
+        foreach ($readableMediaTypes as $mediaType) {
             if ($mediaType->isJsonApi()) {
                 return true;
             }

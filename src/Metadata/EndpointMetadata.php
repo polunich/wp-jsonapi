@@ -78,6 +78,7 @@ final readonly class EndpointMetadata
      * @param ?list<SecurityScheme>        $securitySchemes       in place of the API's unless null
      * @param ?Sort                        $defaultSort           the order of a page without `sort`
      * @param ?PaginationPolicy            $paginationPolicy      the page sizes of a page
+     * @param array<int, string>           $errorResponses        status => description
      *
      * @throws InvalidArgumentException when a part is refused; the message says which and why
      */
@@ -101,6 +102,7 @@ final readonly class EndpointMetadata
         public ?array $securitySchemes = null,
         public ?Sort $defaultSort = null,
         public ?PaginationPolicy $paginationPolicy = null,
+        public array $errorResponses = [],
     ) {
         $this->checkName();
 
@@ -128,6 +130,7 @@ final readonly class EndpointMetadata
         SecuritySchemes::checkDistinct($securitySchemes ?? [], sprintf('the endpoint "%s"', $name));
         DeclaredText::check($tag, sprintf('the endpoint "%s"', $name), 'tag');
         DeclaredText::check($description, sprintf('the endpoint "%s"', $name), 'description');
+        DeclaredErrorResponses::check($errorResponses, sprintf('the endpoint "%s"', $name));
     }
 
     public function isSafe(): bool
@@ -141,13 +144,20 @@ final readonly class EndpointMetadata
     }
 
     /**
-     * whether the response carries the entity tag of its resource, if that type declares a version:
-     * the response of the precondition record, whose tag the preconditions compare,
-     * and a created resource.
+     * the type the precondition record is bound to, null for an endpoint without one
+     */
+    public function preconditionType(): ?string
+    {
+        return $this->preconditionParameter === null ? null : $this->bindings[$this->preconditionParameter];
+    }
+
+    /**
+     * whether the response is one that carries an entity tag where its type declares a version:
+     * the precondition record, whose tag the preconditions compare, or a created resource.
      * a response to PUT carries none: RFC 9110 9.3.4 forbids a validator
      * unless the content was stored as sent, which the library cannot know
      */
-    public function carriesEntityTag(ResponseMetadata $response): bool
+    public function mayCarryEntityTag(ResponseMetadata $response): bool
     {
         if ($this->method === Method::PUT) {
             return false;
@@ -210,12 +220,26 @@ final readonly class EndpointMetadata
     }
 
     /**
+     * none: Atomic Operations, the one extension the library supports,
+     * applies on an atomic route alone
+     *
+     * @return list<string>
+     */
+    public function extensions(): array
+    {
+        return [];
+    }
+
+    /**
+     * JSON:API where the endpoint reads a document,
+     * then the media types of its media bodies in declaration order
+     *
      * @return list<MediaType>
      */
     public function readableMediaTypes(): array
     {
         return [
-            ...($this->body === null ? [] : [MediaType::jsonApi()]),
+            ...($this->body === null ? [] : [MediaType::jsonApi($this->extensions())]),
             ...array_map(static function (MediaBodyMetadata $body): MediaType {
                 return $body->mediaType;
             }, $this->mediaBodies),
@@ -223,11 +247,16 @@ final readonly class EndpointMetadata
     }
 
     /**
-     * the media body whose type, subtype and parameters the request's content type carries;
-     * null where the endpoint reads none
+     * the body that reads content of the media type: the JSON:API one for JSON:API content,
+     * else the one media body whose type, subtype and parameters the media type carries,
+     * as no two media bodies overlap; null where the endpoint reads no such content
      */
-    public function mediaBody(MediaType $mediaType): ?MediaBodyMetadata
+    public function bodyOf(MediaType $mediaType): BodyMetadata|MediaBodyMetadata|null
     {
+        if ($mediaType->isJsonApi()) {
+            return $this->body;
+        }
+
         foreach ($this->mediaBodies as $body) {
             if ($body->mediaType->admits($mediaType)) {
                 return $body;
@@ -235,6 +264,18 @@ final readonly class EndpointMetadata
         }
 
         return null;
+    }
+
+    /**
+     * absent content has no media type to pick a body by,
+     * so the body of the first media type the endpoint reads takes it as empty content;
+     * null where the endpoint reads none
+     */
+    public function bodyOfEmptyContent(): BodyMetadata|MediaBodyMetadata|null
+    {
+        $first = $this->readableMediaTypes()[0] ?? null;
+
+        return $first === null ? null : $this->bodyOf($first);
     }
 
     /**
@@ -450,7 +491,9 @@ final readonly class EndpointMetadata
     /**
      * `multipart/form-data` is read for POST alone:
      * PHP fills its fields and files for no other method,
-     * and `request_parse_body()`, which would, exists from PHP 8.4 on
+     * and `request_parse_body()`, which would, exists from PHP 8.4 on.
+     * two media bodies whose media types overlap would both read content
+     * whose media type carries the parameters of each, so the pair is refused
      *
      * @throws InvalidArgumentException
      */
@@ -469,12 +512,10 @@ final readonly class EndpointMetadata
             }
 
             foreach ($this->mediaBodies as $other) {
-                if (
-                    $other !== $body
-                    && ($other->mediaType->admits($body->mediaType) || $body->mediaType->admits($other->mediaType))
-                ) {
+                if ($other !== $body && $body->mediaType->overlaps($other->mediaType)) {
                     throw new InvalidArgumentException(sprintf(
-                        'the endpoint "%s" reads "%s" and "%s", and a request of one of them would name both',
+                        'the endpoint "%s" reads "%s" and "%s", and both would read content whose media type carries'
+                        . ' the parameters of each',
                         $this->name,
                         $mediaType,
                         $other->mediaType->toHeaderValue(),

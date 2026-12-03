@@ -23,6 +23,7 @@ declare(strict_types=1);
 namespace Polunich\WpJsonApi\Error;
 
 use InvalidArgumentException;
+use Polunich\WpJsonApi\Http\StatusCode;
 
 /**
  * the status of a response that lists several problems:
@@ -53,7 +54,7 @@ final readonly class StatusSelector
         }
 
         foreach ($statuses as $status) {
-            if ($status < 400 || $status > 499) {
+            if (!StatusCode::isClientError($status)) {
                 throw new InvalidArgumentException(
                     'a status is selected among client errors, 4xx, got ' . $status,
                 );

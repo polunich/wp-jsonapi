@@ -904,7 +904,7 @@ abstract class JournaledServerTestCase extends TestCase
             new RecordGraph(false),
             new SparseFieldsets([]),
             $status,
-            $preconditions->entityTag($operation->type(), $record, $context),
+            $preconditions->responseEntityTag($operation->kind(), $operation->type(), $record, $context),
         );
     }
 

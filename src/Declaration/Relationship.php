@@ -79,6 +79,11 @@ abstract class Relationship
      */
     private array $securitySchemes = [];
 
+    /**
+     * @var array<value-of<OperationKind>, array<int, string>> status => description per kind
+     */
+    private array $errorResponses = [];
+
     final protected function __construct(private readonly string $name, private readonly string $relatedType) {}
 
     /**
@@ -277,6 +282,40 @@ abstract class Relationship
     }
 
     /**
+     * an error response the route of `$kind` of the relationship gives,
+     * under the rules of `ResourceType::errorResponse()` for a route of the type.
+     * `build()` refuses it where the relationship does not enable that route
+     *
+     * @param int    $status      4xx or 5xx, which `build()` checks
+     * @param string $description what the status means on this route; never empty
+     *
+     * @throws InvalidArgumentException when the kind addresses no relationship,
+     *                                  or an error response of one status is written twice for it
+     */
+    public function errorResponse(OperationKind $kind, int $status, string $description): static
+    {
+        if (!$kind->targetsRelationship()) {
+            throw new InvalidArgumentException(sprintf(
+                '%s declares an error response for %s, which addresses no relationship: a type declares the error'
+                . ' responses of its resource routes with its own errorResponse()',
+                $this->declaration(),
+                $kind->value,
+            ));
+        }
+
+        if (array_key_exists($status, $this->errorResponses[$kind->value] ?? [])) {
+            throw WrittenTwice::refusal(
+                $this->declaration(),
+                sprintf('an error response of %d for %s', $status, $kind->value),
+            );
+        }
+
+        $this->errorResponses[$kind->value][$status] = $description;
+
+        return $this;
+    }
+
+    /**
      * @throws InvalidArgumentException when `RelationshipMetadata` or `WriteRule` refuses it
      *
      * @internal
@@ -319,6 +358,7 @@ abstract class Relationship
             $this->deprecated,
             $this->queryParameters,
             $this->securitySchemes,
+            $this->errorResponses,
         );
     }
 

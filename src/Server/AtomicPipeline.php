@@ -61,7 +61,7 @@ final readonly class AtomicPipeline
      */
     public function negotiate(AtomicRoute $route, ServerRequest $request): Negotiation
     {
-        return $this->negotiator->negotiateRoute($request, $route->routeKind);
+        return $this->negotiator->negotiateRoute($request, $route);
     }
 
     /**

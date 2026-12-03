@@ -138,6 +138,9 @@ final class InMemoryStore implements
     /** how many orders the store placed without a client id */
     private int $ordersCreated = 0;
 
+    /** @var list<string> pet ids */
+    private array $reservations = [];
+
     private RecordMatcher $matcher;
 
     /**
@@ -237,6 +240,15 @@ final class InMemoryStore implements
         $this->records = $this->initial;
         $this->ordersCreated = 0;
         $this->savepoint = null;
+        $this->reservations = [];
+    }
+
+    /**
+     * until `reset()`, the deletion of the pet throws `PetReservedException`
+     */
+    public function reserve(string $pet): void
+    {
+        $this->reservations[] = $pet;
     }
 
     public function find(string $type, string $id): ?Record
@@ -385,6 +397,11 @@ final class InMemoryStore implements
     public function delete(DeleteResource $operation): ?Accepted
     {
         $record = $this->checkedTarget($operation->target, $operation->precondition);
+
+        if ($record->type === self::PETS && in_array($record->id, $this->reservations, true)) {
+            throw new PetReservedException($record->id);
+        }
+
         unset($this->records[$record->type][$record->id]);
 
         foreach ($this->records as $type => $records) {

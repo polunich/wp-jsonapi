@@ -63,6 +63,7 @@ final readonly class CreateResourceProcessor implements OperationProcessor
      *                                          the type binds no resource creator,
      *                                          or a capability the include walk reads is not bound
      * @throws UnexpectedValueException         when the id accessor returns no non-empty string,
+     *                                          the version accessor returns no string,
      *                                          a loader breaks its batch contract,
      *                                          or the store returns an undeclared monitor type
      * @throws OutOfBoundsException             when a type or a relationship is not declared
@@ -94,7 +95,7 @@ final readonly class CreateResourceProcessor implements OperationProcessor
             $this->includes->load(GraphRequest::of($operation), [$record], $context),
             $operation->fields,
             201,
-            $this->preconditions->entityTag($operation->type, $created, $context),
+            $this->preconditions->responseEntityTag($operation->kind(), $operation->type, $created, $context),
         );
     }
 }

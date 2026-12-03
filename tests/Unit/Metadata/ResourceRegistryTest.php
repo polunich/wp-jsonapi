@@ -31,6 +31,8 @@ use Polunich\WpJsonApi\Codec\NullableCodec;
 use Polunich\WpJsonApi\Codec\StringCodec;
 use Polunich\WpJsonApi\Localization\LanguagePreferences;
 use Polunich\WpJsonApi\Metadata\Capability;
+use Polunich\WpJsonApi\Metadata\Endpoint\ResponseMetadata;
+use Polunich\WpJsonApi\Metadata\Endpoint\ResponseShapeKind;
 use Polunich\WpJsonApi\Metadata\EndpointMetadata;
 use Polunich\WpJsonApi\Metadata\FilterMember;
 use Polunich\WpJsonApi\Metadata\PaginationPolicy;
@@ -42,6 +44,7 @@ use Polunich\WpJsonApi\Metadata\ResourceRegistry;
 use Polunich\WpJsonApi\Metadata\RouteExclusion;
 use Polunich\WpJsonApi\Metadata\RouteOwner;
 use Polunich\WpJsonApi\Metadata\SortPath;
+use Polunich\WpJsonApi\Metadata\VersionPolicy;
 use Polunich\WpJsonApi\Operation\AddToRelationship;
 use Polunich\WpJsonApi\Operation\CreateResource;
 use Polunich\WpJsonApi\Operation\DeleteResource;
@@ -134,6 +137,21 @@ final class ResourceRegistryTest extends TestCase
             'endpointDefaultSort',
             [['endpoint', EndpointMetadata::class]],
             '?' . Sort::class,
+        ];
+        yield 'endpointRequiresIfMatch' => [
+            'endpointRequiresIfMatch',
+            [['endpoint', EndpointMetadata::class]],
+            'bool',
+        ];
+        yield 'endpointComparesEntityTag' => [
+            'endpointComparesEntityTag',
+            [['endpoint', EndpointMetadata::class]],
+            'bool',
+        ];
+        yield 'endpointCarriesEntityTag' => [
+            'endpointCarriesEntityTag',
+            [['endpoint', EndpointMetadata::class], ['response', ResponseMetadata::class]],
+            'bool',
         ];
         yield 'checkDefaultSort' => [
             'checkDefaultSort',
@@ -893,6 +911,69 @@ final class ResourceRegistryTest extends TestCase
         self::petsRegistry()->endpointPaginationPolicy(Samples::endpoint());
     }
 
+    #[DataProvider('endpointPreconditions')]
+    public function testThePreconditionsOfAnEndpointFollowTheTypeOfItsPreconditionRecord(
+        string $method,
+        ?string $preconditionType,
+        bool $leavesUnchanged,
+        bool $compares,
+        bool $requires,
+    ): void {
+        $endpoint = Samples::endpoint(
+            'touchRecord',
+            $method,
+            $preconditionType === null ? '/records' : '/records/{id}',
+            bindings: $preconditionType === null ? [] : ['id' => $preconditionType],
+            responses: [204 => new ResponseMetadata(ResponseShapeKind::NoContent, null, null, null, null, null)],
+            preconditionParameter: $preconditionType === null ? null : 'id',
+            leavesUnchanged: $leavesUnchanged,
+        );
+        $registry = self::versionedRegistry();
+
+        self::assertSame($compares, $registry->endpointComparesEntityTag($endpoint));
+        self::assertSame($requires, $registry->endpointRequiresIfMatch($endpoint));
+    }
+
+    /**
+     * @return iterable<string, array{string, ?string, bool, bool, bool}>
+     */
+    public static function endpointPreconditions(): iterable
+    {
+        yield 'a write of a record whose type requires preconditions' => ['POST', 'pets', false, true, true];
+        yield 'a write that leaves that record unchanged' => ['POST', 'pets', true, true, false];
+        yield 'a reading of that record' => ['GET', 'pets', false, true, false];
+        yield 'a write of a record whose type has an optional version' => ['POST', 'customers', false, true, false];
+        yield 'a write of a record whose type has no version' => ['POST', 'orders', false, false, false];
+        yield 'a write without a precondition record' => ['POST', null, false, false, false];
+    }
+
+    public function testAResponseOfAnEndpointCarriesATagWhereItsTypeDeclaresAVersion(): void
+    {
+        $registry = self::versionedRegistry();
+        $carries = static function (string $method, ResponseMetadata $response) use ($registry): bool {
+            $endpoint = Samples::endpoint(
+                'saveRecord',
+                $method,
+                '/records',
+                [],
+                responses: [$response->kind->status() => $response],
+            );
+
+            return $registry->endpointCarriesEntityTag($endpoint, $response);
+        };
+        $created = static function (string $type): ResponseMetadata {
+            return new ResponseMetadata(ResponseShapeKind::Created, $type, null, null, null, null);
+        };
+
+        self::assertTrue($carries('POST', $created('pets')));
+        self::assertFalse($carries('POST', $created('orders')));
+        self::assertFalse($carries('PUT', $created('pets')));
+        self::assertFalse($carries(
+            'POST',
+            new ResponseMetadata(ResponseShapeKind::NoContent, null, null, null, null, null),
+        ));
+    }
+
     public function testReturnsThePaginationPolicyOfAToManyRelationship(): void
     {
         $registry = self::petsRegistry();
@@ -1424,6 +1505,22 @@ final class ResourceRegistryTest extends TestCase
                 capabilities: [Capability::CollectionReader],
                 paginationPolicy: new PaginationPolicy(8, 40),
             ),
+        ]);
+    }
+
+    /**
+     * every type but `orders` declares a version, and only `pets` requires preconditions
+     */
+    private static function versionedRegistry(): ResourceRegistry
+    {
+        $version = static function (object $record): string {
+            return 'v1';
+        };
+
+        return new ResourceRegistry([
+            Samples::resource('pets', versionPolicy: new VersionPolicy($version, true)),
+            Samples::resource('customers', versionPolicy: new VersionPolicy($version, false)),
+            Samples::resource('orders'),
         ]);
     }
 

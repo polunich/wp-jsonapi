@@ -66,8 +66,7 @@ use stdClass;
  * reads the request of an endpoint in phases, called in this order;
  * the split lets the preconditions be evaluated after the query and before the body:
  *
- * 1. `negotiate()`: 406, then 415; an endpoint applies no extension, pages only a page response,
- *    responds in the representations it declares and reads the bodies it declares;
+ * 1. `negotiate()`: 406, then 415;
  * 2. `pathValues()`: each parameter of the path decoded by its codec;
  *    a segment the codec refuses addresses nothing, so it is 404 like a missing record;
  * 3. `query()`: the declared parameters, `include` and `fields`,
@@ -101,7 +100,7 @@ final readonly class EndpointParser
     {
         return $this->negotiator->negotiate(
             $request,
-            [],
+            $endpoint->extensions(),
             $endpoint->pageType() !== null,
             $endpoint->readableMediaTypes(),
             $endpoint->representations(),
@@ -184,12 +183,8 @@ final readonly class EndpointParser
     }
 
     /**
-     * the body the request's `Content-Type` picks among the declared ones:
-     * the JSON:API shape for JSON:API content,
-     * else the body whose media type the content's media type carries.
-     * a request without content is read as the empty content of the first declared body,
-     * the JSON:API one first: a JSON body or a JSON:API document is then refused as no JSON,
-     * a form holds no field and bytes are empty
+     * where the endpoint reads a body, a request without content is read as empty content:
+     * a JSON or a JSON:API body refuses it as no JSON, a form holds no field and bytes are empty
      *
      * @param array<string, string> $path what `pathValues()` returned
      *
@@ -198,32 +193,20 @@ final readonly class EndpointParser
      *                          413 for a form or a file larger than PHP takes,
      *                          422 for a value refused or a form field missing or unknown
      * @throws RuntimeException when PHP could not store an uploaded file, a fault of the site
+     * @throws LogicException   when the endpoint reads no body of the content of the request,
+     *                          which the negotiation refuses with 415 before
      */
     public function body(EndpointMetadata $endpoint, ServerRequest $request, array $path): ParsedBody
     {
         if (!$request->hasContent()) {
-            if ($endpoint->body !== null) {
-                return new ParsedBody(
-                    $this->jsonApiBody($endpoint, $endpoint->body, $request, $path),
-                    MediaType::JSON_API,
-                );
-            }
+            $body = $endpoint->bodyOfEmptyContent();
 
-            $first = $endpoint->mediaBodies[0] ?? null;
-
-            return $first === null
-                ? new ParsedBody(null, null)
-                : new ParsedBody($this->mediaBody($first, $request), $first->mediaType->toHeaderValue());
+            return $body === null ? new ParsedBody(null, null) : $this->parsedBody($endpoint, $body, $request, $path);
         }
 
         $line = $request->headers->line(FieldName::CONTENT_TYPE);
         $mediaType = $line === null ? null : MediaType::parse($line);
-
-        if ($mediaType !== null && $mediaType->isJsonApi() && $endpoint->body !== null) {
-            return new ParsedBody($this->jsonApiBody($endpoint, $endpoint->body, $request, $path), MediaType::JSON_API);
-        }
-
-        $body = $mediaType === null || $mediaType->isJsonApi() ? null : $endpoint->mediaBody($mediaType);
+        $body = $mediaType === null ? null : $endpoint->bodyOf($mediaType);
 
         if ($body === null) {
             throw new LogicException(sprintf(
@@ -233,7 +216,26 @@ final readonly class EndpointParser
             ));
         }
 
-        return new ParsedBody($this->mediaBody($body, $request), $body->mediaType->toHeaderValue());
+        return $this->parsedBody($endpoint, $body, $request, $path);
+    }
+
+    /**
+     * @param array<string, string> $path
+     *
+     * @throws JsonApiException
+     * @throws RuntimeException
+     */
+    private function parsedBody(
+        EndpointMetadata $endpoint,
+        BodyMetadata|MediaBodyMetadata $body,
+        ServerRequest $request,
+        array $path,
+    ): ParsedBody {
+        if ($body instanceof MediaBodyMetadata) {
+            return new ParsedBody($this->mediaBody($body, $request), $body->mediaType->toHeaderValue());
+        }
+
+        return new ParsedBody($this->jsonApiBody($endpoint, $body, $request, $path), MediaType::JSON_API);
     }
 
     /**

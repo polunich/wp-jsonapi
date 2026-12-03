@@ -112,6 +112,15 @@ final class AtomicRouteMetadataTest extends TestCase
         Samples::atomicRoute(securitySchemes: [SecurityScheme::restNonce(), SecurityScheme::restNonce()]);
     }
 
+    public function testAnErrorResponseIsCheckedAsTheRoutesOwn(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('the atomic route "atomicOperations" declares an empty description of its error'
+            . ' response of 503, and a declared text is never empty');
+
+        Samples::atomicRoute(errorResponses: [503 => '']);
+    }
+
     public function testATypeNamedTwiceIsRefused(): void
     {
         $this->expectException(InvalidArgumentException::class);

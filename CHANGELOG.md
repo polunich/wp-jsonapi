@@ -7,6 +7,56 @@ versioning, and a breaking change is a change to the public API that README.md d
 
 ## [unreleased]
 
+## [1.1.0] - 2026-12-03
+
+### added
+
+- `errorResponse()` of `ApiBuilder`, `Declaration\Endpoint`, `Declaration\AtomicRoute`,
+  `Declaration\ResourceType` and `Declaration\Relationship` declares a status
+  the plugin's code gives, such as the one an exception mapper returns
+  or a `JsonApiException` a handler, a store or a permission throws, with what it means there.
+  the contract lists it on the operations the declaration names,
+  and the one the API declares on every operation;
+  a status a type or a relationship declares for a write
+  stands on every atomic route that takes the type as well, led by the operation it belongs to.
+  where the library derives the status too, the declared description follows its own,
+  and a declared 405 names `Allow`.
+  no response changes: a status declared nowhere is still sent,
+  and the contract assertions refuse it.
+
+### fixed
+
+- every route of a type and every endpoint evaluates `If-Match` and `If-None-Match`,
+  so each of their operations reads both fields and lists 412, and a reading lists 304;
+  where the representation carries no entity tag, the fields state that it matches `*` alone.
+  the contract listed 412 on the conditional writes alone
+  and 304 on the readings of a versioned resource alone,
+  so the contract assertions refused such a response.
+- every route of a type lists 415 for content that is not JSON:API, whatever the method,
+  where it listed it on the routes that read a document alone;
+  the 415 of a route and of an endpoint names an `ext` the route does not apply.
+- the atomic route lists among its parameters the `If-Match` it refuses with 412,
+  and lists that 412.
+  it lists 428 only where a type it takes enables a write that requires `If-Match`,
+  where it listed it for any type that requires preconditions, even one whose writes it cannot run.
+  its 428 says that such a write is sent as a single request to its own route, with `If-Match`,
+  where it said the request carried no `If-Match`, which on the atomic route gets 412.
+- a relationship write lists the 204 it responds with
+  where the resource it wrote can no longer be read.
+- every response without content names `Vary`, which the server writes on each.
+- the 304 of a representation with an entity tag states that `If-None-Match: *` gives it as well,
+  and that a listed tag matches by the weak comparison.
+- the description of `ETag` names the responses that carry none:
+  to a request with include, and to one that negotiates a media type other than JSON:API.
+- after these fixes a plugin writes its committed contract again with `openapi build`,
+  which `openapi check` otherwise reports as differing.
+- `build()` refuses two bodies of an endpoint that one `Content-Type` picks together,
+  such as `text/csv; charset=utf-8` and `text/csv; header=present`,
+  which both read `text/csv; charset=utf-8; header=present`.
+  it refused such a pair only where the media type of one carries that of the other,
+  and the content of a request that named both was read by the body declared first,
+  which neither the declaration nor the contract stated.
+
 ## [1.0.0] - 2026-09-26
 
 ### added
@@ -36,5 +86,6 @@ versioning, and a breaking change is a change to the public API that README.md d
 - the contract command line, `vendor/bin/wp-jsonapi openapi build` and `check`, and PHPUnit
   assertions that validate a response against the committed contract.
 
-[unreleased]: https://github.com/polunich/wp-jsonapi/compare/v1.0.0...HEAD
+[unreleased]: https://github.com/polunich/wp-jsonapi/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/polunich/wp-jsonapi/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/polunich/wp-jsonapi/releases/tag/v1.0.0

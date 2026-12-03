@@ -66,6 +66,7 @@ final readonly class UpdateResourceProcessor implements OperationProcessor
      *                                          the type binds no resource updater,
      *                                          or a capability the include walk reads is not bound
      * @throws UnexpectedValueException         when the id accessor returns no non-empty string,
+     *                                          the version accessor returns no string,
      *                                          a loader breaks its batch contract,
      *                                          or the store returns an undeclared monitor type
      * @throws OutOfBoundsException             when a type or a relationship is not declared
@@ -99,7 +100,7 @@ final readonly class UpdateResourceProcessor implements OperationProcessor
             $this->includes->load(GraphRequest::of($operation), [$record], $context),
             $operation->fields,
             200,
-            $this->preconditions->entityTag($type, $updated, $context),
+            $this->preconditions->responseEntityTag($operation->kind(), $type, $updated, $context),
         );
     }
 }

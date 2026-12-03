@@ -102,8 +102,14 @@ final class FixtureEndpoints
             {
                 $owner = $request->body;
 
-                if (!$owner instanceof Linkage || $owner->identifier() === null) {
+                $customer = $owner instanceof Linkage ? $owner->identifier() : null;
+
+                if ($customer === null) {
                     throw new LogicException('the body of an adoption names the customer who adopts');
+                }
+
+                if ($this->store->find(InMemoryStore::PETS, $request->path['id'])?->toOne('owner') === $customer->id) {
+                    throw new PetOwnedAlreadyException($request->path['id'], $customer->id);
                 }
 
                 $this->store->replace(new ReplaceRelationship(

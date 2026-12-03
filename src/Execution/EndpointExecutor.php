@@ -378,7 +378,6 @@ final readonly class EndpointExecutor
         }
 
         $resource = ResourceRecord::of($this->resources->get($type), $record);
-        $tag = null;
 
         if ($declared->kind === ResponseShapeKind::Record) {
             $parameter = (string) $declared->parameter;
@@ -395,10 +394,6 @@ final readonly class EndpointExecutor
                     Printable::of($resource->id),
                 ));
             }
-
-            if ($endpoint->carriesEntityTag($declared)) {
-                $tag = $this->preconditions->entityTag($type, $record, $context);
-            }
         }
 
         return new ResourceResult(
@@ -407,7 +402,7 @@ final readonly class EndpointExecutor
             $this->includes->load($graph, [$resource], $context),
             $graph->fields,
             200,
-            $tag,
+            $this->preconditions->endpointResponseEntityTag($endpoint, $declared, $record, $context),
         );
     }
 
@@ -428,7 +423,7 @@ final readonly class EndpointExecutor
             $this->includes->load($graph, [$resource], $context),
             $graph->fields,
             201,
-            $endpoint->carriesEntityTag($declared) ? $this->preconditions->entityTag($type, $record, $context) : null,
+            $this->preconditions->endpointResponseEntityTag($endpoint, $declared, $record, $context),
         );
     }
 

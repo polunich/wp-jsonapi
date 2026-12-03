@@ -85,7 +85,7 @@ final class ApiMetadataTest extends TestCase
         self::assertStringContainsString('@internal', (string) $class->getDocComment());
     }
 
-    public function testTheConstructorTakesTheTwelveMembersOfTheApi(): void
+    public function testTheConstructorTakesTheThirteenMembersOfTheApi(): void
     {
         self::assertSame(
             [
@@ -101,6 +101,7 @@ final class ApiMetadataTest extends TestCase
                 ['languageSources', LanguageSources::class],
                 ['naming', NamingPolicy::class],
                 ['strictQueryParameterNames', 'bool'],
+                ['errorResponses', 'array'],
             ],
             array_map(
                 static function (ReflectionParameter $parameter): array {
@@ -240,6 +241,15 @@ final class ApiMetadataTest extends TestCase
         yield 'a name alone' => ['acme'];
         yield 'two zeros, which empty() reads as not empty' => ['00'];
         yield 'three segments' => ['acme/petstore/v2'];
+    }
+
+    public function testRefusesAnErrorResponseOutsideTheErrorStatuses(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('the API "petstore" declares an error response of 200, and an error response has'
+            . ' a 4xx or 5xx status');
+
+        self::api(errorResponses: [200 => 'the store is open']);
     }
 
     public function testRefusesASecuritySchemeNameDeclaredTwice(): void
@@ -1113,12 +1123,11 @@ final class ApiMetadataTest extends TestCase
     }
 
     /**
-     * without its own routes, an API with a boundary takes `/operations` of every type
-     *
      * @param ?array<string, OperatorMetadata> $operators
      * @param ?list<SecurityScheme>            $securitySchemes
      * @param list<EndpointMetadata>           $endpoints
      * @param ?list<AtomicRouteMetadata>       $atomicRoutes
+     * @param array<int, string>               $errorResponses
      */
     private static function api(
         string $name = 'petstore',
@@ -1133,6 +1142,7 @@ final class ApiMetadataTest extends TestCase
         NamingPolicy $naming = NamingPolicy::SnakeCase,
         bool $strictQueryParameterNames = true,
         ?array $atomicRoutes = null,
+        array $errorResponses = [],
     ): ApiMetadata {
         $resources ??= new ResourceRegistry([Samples::resource('pets')]);
 
@@ -1149,6 +1159,7 @@ final class ApiMetadataTest extends TestCase
             $languageSources ?? Samples::languageSources(),
             $naming,
             $strictQueryParameterNames,
+            $errorResponses,
         );
     }
 }

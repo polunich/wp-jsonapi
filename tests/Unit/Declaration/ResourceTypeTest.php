@@ -721,6 +721,59 @@ final class ResourceTypeTest extends TestCase
         }
     }
 
+    public function testErrorResponsesAreCarriedPerKindAndOneStatusMayStandOnSeveralKinds(): void
+    {
+        $type = self::pets()
+            ->reader(Implementation::service('reader'))
+            ->permission(OperationKind::FetchCollection, Implementation::service('permission'))
+            ->errorResponse(OperationKind::FetchCollection, 503, 'the store is down')
+            ->errorResponse(OperationKind::FetchResource, 503, 'the store is down')
+            ->errorResponse(OperationKind::FetchResource, 410, 'the pet left the store')
+            ->build();
+
+        self::assertSame([503 => 'the store is down'], $type->errorResponsesOf(OperationKind::FetchCollection));
+        self::assertSame(
+            [503 => 'the store is down', 410 => 'the pet left the store'],
+            $type->errorResponsesOf(OperationKind::FetchResource),
+        );
+        self::assertSame([], $type->errorResponsesOf(OperationKind::DeleteResource));
+    }
+
+    public function testRefusesAnErrorResponseOfOneStatusWrittenTwiceForAKind(): void
+    {
+        $type = self::pets()->errorResponse(OperationKind::FetchResource, 410, 'the pet left the store');
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('type "pets" declares an error response of 410 for fetch_resource twice, and each'
+            . ' part of a declaration is written once');
+
+        $type->errorResponse(OperationKind::FetchResource, 410, 'the pet was sold');
+    }
+
+    #[DataProvider('kindsOfARelationshipRoute')]
+    public function testRefusesAnErrorResponseForAKindOfARelationshipRoute(OperationKind $kind): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(sprintf(
+            'type "pets" declares an error response for %s, which addresses a relationship: a relationship declares'
+            . ' the error responses of its routes with its own errorResponse()',
+            $kind->value,
+        ));
+
+        ResourceType::make('pets')->errorResponse($kind, 410, 'the pet left the store');
+    }
+
+    public function testRefusesAnErrorResponseForAKindTheTypeDoesNotEnable(): void
+    {
+        $type = self::pets()->errorResponse(OperationKind::DeleteResource, 423, 'the pet is on hold');
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('type "pets" declares error responses for delete_resource, which it does not'
+            . ' enable');
+
+        $type->build();
+    }
+
     public function testQueryParametersAreCarriedPerKindInDeclarationOrder(): void
     {
         $type = self::pets()

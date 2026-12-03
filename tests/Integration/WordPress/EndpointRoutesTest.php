@@ -24,6 +24,7 @@ namespace Polunich\WpJsonApi\Tests\Integration\WordPress;
 
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Polunich\WpJsonApi\Tests\Fixtures\Api\PetOwnedAlreadyMapper;
 use Polunich\WpJsonApi\Tests\Integration\RestClient;
 use Polunich\WpJsonApi\Tests\Integration\RestResponse;
 use Polunich\WpJsonApi\Tests\Integration\WordPressTestCase;
@@ -191,6 +192,28 @@ final class EndpointRoutesTest extends WordPressTestCase
         self::assertSame('1', self::send('GET', '/pets/2/relationships/owner')->member('data', 'id'));
         self::assertSame(412, $stale->status, $stale->body);
         self::assertMatchesContract($stale, '/pets/2/adopt', 'POST');
+    }
+
+    /**
+     * customer 2 owns pet 2 already.
+     * the contract lists 409 for an endpoint that reads a to-one body, declared or not,
+     * so this checks the response of the mapper, not that a declaration reaches the contract:
+     * the 423 of a reserved pet checks that
+     */
+    public function testTheStatusOfAnExceptionMapperOfThePluginMatchesTheContract(): void
+    {
+        wp_set_current_user(1);
+        $response = self::send(
+            'POST',
+            '/pets/2/adopt',
+            [],
+            ['content-type' => self::JSON_API],
+            '{"data": {"type": "customers", "id": "2"}}',
+        );
+
+        self::assertSame(409, $response->status, $response->body);
+        self::assertSame(PetOwnedAlreadyMapper::CODE, $response->member('errors', 0, 'code'));
+        self::assertMatchesContract($response, '/pets/2/adopt', 'POST');
     }
 
     public function testAWriteOfAnEndpointAsksItsPermission(): void

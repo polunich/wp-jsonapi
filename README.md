@@ -392,13 +392,15 @@ $builder = JsonApi::api(name: 'petstore', version: '1.0.0', restNamespace: 'acme
 | `realm(string)` | the realm of the default challenge | `WordPress` |
 | `identity(Identity)` | whether the client is authenticated | the current user of WordPress |
 | `exceptionMapper(ExceptionMapper)` | a mapper from an exception of the plugin to an error | none |
+| `errorResponse(int $status, string $description)` | an error response every operation gives with a status the plugin's code picks (see [exception mappers](#exception-mappers)) | none |
 | `debugOutput(bool)` | whether a 500 carries its exceptions in `meta.exceptions` | `false` |
 | `namingPolicy(NamingPolicy)` | how a client spells the names of several words the library defines (see [names](#names)) | `NamingPolicy::SnakeCase` |
 | `strictQueryParameterNames(bool)` | whether `build()` refuses a language parameter, or a query parameter of an endpoint or a route, of `a-z` alone, such as `locale` (see [languages](#languages)) | `true` |
 
-every part but `resource()`, the endpoints, the atomic routes, `operator()` and `exceptionMapper()` is
-written once, and a second call is refused with `InvalidArgumentException`. `realm()` configures the default
-provider and is refused together with `challengeProvider()`.
+every part but `resource()`, the endpoints, the atomic routes, `operator()` and `exceptionMapper()`
+is written once, `errorResponse()` once per status, and a second call is refused with
+`InvalidArgumentException`. `realm()` configures the default provider
+and is refused together with `challengeProvider()`.
 
 #### names
 
@@ -501,8 +503,9 @@ ResourceType::make('pets')
   the monitor type;
 - `clientIds(bool $required = false)` lets a create send the id, which needs ids of the uuid format or
   an id codec declared globally unique;
-- `version(Closure, bool $preconditionsRequired = false)` gives every single resource a strong `ETag`
-  and evaluates `If-Match` on its writes; with the flag a write without `If-Match` gets 428;
+- `version(Closure, bool $preconditionsRequired = false)` gives every single resource
+  a strong `ETag`, which `If-Match` and `If-None-Match` compare;
+  with the flag a write without `If-Match` gets 428;
 - `defaultSort(string)` orders the collection without a `sort` parameter, in the syntax of the
   specification, `-listedAt,name`; without it the order is id ascending, and id is appended to
   every sort so the order is total. a page endpoint of the type without a default sort of its own
@@ -516,6 +519,10 @@ ResourceType::make('pets')
   [query parameters of the routes](#query-parameters-of-the-routes));
 - `securitySchemes(OperationKind, SecurityScheme ...)` declares the schemes the route of one of its kinds
   accepts in place of the API's (see [security schemes](#security-schemes));
+- `errorResponse(OperationKind, int $status, string $description)` declares a status
+  the plugin's code gives on the route of one of its kinds,
+  and for a write on every atomic route that takes the type
+  (see [exception mappers](#exception-mappers));
 - `description(string)` describes the type in the contract. a text a declaration gives the contract,
   a description or a tag of a type, a field, an endpoint or an atomic route, is never empty:
   `build()` refuses an empty one, which would only blank the text the library writes in its place.
@@ -526,6 +533,13 @@ a missing loader and one nothing reads.
 
 an operation a type does not enable is still routed and gets 403, so a client learns that
 the operation exists and is not supported.
+
+every route of a type evaluates `If-Match` and `If-None-Match`, in the order RFC 9110 13.2.2 gives.
+a representation without an entity tag, of a type without a version, of the collection
+or of a related route, matches `*` alone:
+a tag `If-Match` lists gets 412, and `If-None-Match: *` gets 304 on a reading and 412 on a write.
+every route reads JSON:API content alone,
+so content of another media type gets 415 whatever the method.
 
 #### only and except
 
@@ -622,8 +636,11 @@ take `creatable()`, `updatable()`, `required()`, `notIncludable()`, `replaceable
   where it is includable, always linked, or declares an update.
 - `queryParameter(OperationKind, string $name, Codec, bool $required = false)` declares a query
   parameter a route of the relationship reads, its related or relationship route or a write it declares,
-  and `securitySchemes(OperationKind, SecurityScheme ...)` the schemes such a route accepts in place of
-  the API's (see [security schemes](#security-schemes)).
+  `securitySchemes(OperationKind, SecurityScheme ...)` the schemes such a route accepts in place of
+  the API's (see [security schemes](#security-schemes)),
+  and `errorResponse(OperationKind, int $status, string $description)` a status the plugin's code
+  gives on such a route, which for a write stands on every atomic route that takes the type as well
+  (see [exception mappers](#exception-mappers)).
 
 a relationship name opens a filter on the related type,
 `filter[owner][name][@eq]=Ada`, as deep as the include depth, and a sort may run through one to-one
@@ -700,8 +717,12 @@ $builder->post('/pets/{id}/adopt', Implementation::instance(new AdoptPet()))
   without a required one gets 400 `missing_query_parameter`, and one with an undeclared one 400;
 - `body(BodyShape)` declares a body the endpoint reads, one per media type; the `Content-Type` of a
   request picks it, and content of a media type the endpoint reads no body of gets 415, with the
-  media types it reads in `Accept`. a document in the JSON:API media type is read by the rules of the
-  library, each problem reported with its pointer: `resource($type)` as a create of the type,
+  media types it reads in `Accept`.
+  `build()` refuses two bodies that one `Content-Type` would pick together,
+  such as `text/csv; charset=utf-8` and `text/csv; header=present`,
+  which both read `text/csv; charset=utf-8; header=present`.
+  a document in the JSON:API media type is read by the rules of the library,
+  each problem reported with its pointer: `resource($type)` as a create of the type,
   `record($parameter)` as an update of the bound record, `toOne($type)` and `toMany($type)` as linkage,
   `meta(Codec)` as a document of top-level `meta` alone. a body in another media type is read by its
   own rules (see [content in other media types](#content-in-other-media-types));
@@ -714,6 +735,8 @@ $builder->post('/pets/{id}/adopt', Implementation::instance(new AdoptPet()))
   every endpoint does;
 - `securitySchemes(SecurityScheme ...)` declares the schemes it accepts in place of the API's (see
   [security schemes](#security-schemes));
+- `errorResponse(int $status, string $description)` declares a status the plugin's code gives
+  on the endpoint (see [exception mappers](#exception-mappers));
 - `tag()` and `description()` describe it in the contract; without a tag it takes the type of its first
   bound parameter.
 
@@ -789,6 +812,9 @@ gets 412. `If-Match: *` admits every version, so under it the exception is a fau
 and the client gets 500. `leavesUnchanged()` states that the write does not change that record, so
 a request without `If-Match` passes. a response to PUT carries no `ETag`, since the library cannot
 know that the content was stored as sent.
+an endpoint without such a record evaluates both fields as well,
+against a representation without a tag: `If-None-Match: *` gets 304 on a GET and 412 on a write,
+and a tag `If-Match` lists gets 412.
 
 #### a page of a collection
 
@@ -1226,6 +1252,9 @@ $builder->atomic('/pets/operations')
   route takes every type the API declares;
 - `securitySchemes(SecurityScheme ...)` declares the schemes it accepts in place of the API's (see
   [security schemes](#security-schemes)); every operation of its requests is challenged for them;
+- `errorResponse(int $status, string $description)` declares a status the plugin's code gives
+  on the route, such as one its transaction boundary throws, beside those its types declare
+  for their writes (see [exception mappers](#exception-mappers));
 - `tag()` and `description()` describe it in the contract; without a tag it takes its type where it has
   one, else `atomic:operations`.
 
@@ -1242,6 +1271,8 @@ the library calls `begin()` once every operation of the request passed its check
 operations in order with the ports above, and calls `commit()`, or `rollBack()` when one failed,
 whose error points into the request, `/atomic:operations/<n>`. an `Accepted` inside the transaction
 is such a failure, since an atomic request finishes or fails.
+
+the POST of an atomic route addresses no representation, so a request with `If-Match` gets 412.
 
 ## permissions and errors
 
@@ -1401,6 +1432,41 @@ the mapper of the nearest superclass of an exception wins, and every other throw
 with the code `internal_error`, no internal message, and the exception in the log; with
 `debugOutput(true)` the chain of exceptions goes to `meta.exceptions` as well.
 
+the contract lists the statuses of the library's own checks, which it derives from the declaration,
+and cannot know a status the plugin's code picks: the one a mapper returns,
+or a `JsonApiException` a handler, a store or a permission throws.
+the plugin declares each such status with `errorResponse()` where it can arise,
+with a description of what it means there:
+
+| declared on | stands on |
+|---|---|
+| `Endpoint::errorResponse(int, string)` | the endpoint |
+| `ResourceType::errorResponse(OperationKind, int, string)` | the route of that kind, and for a write every atomic route that takes the type |
+| `Relationship::errorResponse(OperationKind, int, string)` | that route of the relationship, and for a write every atomic route that takes the type |
+| `AtomicRoute::errorResponse(int, string)` | the atomic route |
+| `ApiBuilder::errorResponse(int, string)` | every operation, for a status that can arise anywhere, such as one of a mapper of an exception every store may throw, or one an authentication filter of the plugin raises |
+
+```php
+$builder->post('/pets/{id}/adopt', Implementation::instance(new AdoptPet()))
+    // ...
+    ->errorResponse(409, 'the pet is sold already');
+```
+
+where the library derives the status too, the response stays one,
+as a Responses Object holds one per status, and the declared description follows the library's;
+a declared 405 names `Allow`, which every 405 carries.
+the declaration changes no response: a status the plugin declares nowhere is still sent as it is,
+and the [PHPUnit assertions](#the-phpunit-assertions) refuse the response,
+since the contract does not describe it.
+
+an atomic route takes what a type and its relationships declare for their writes,
+as each of its operations runs the permission of its kind and then its store;
+each description is led there by the operation it belongs to,
+such as `an operation that deletes one resource of type "pets": ...`.
+a store runs for other routes as well, to load an include or to read a write back,
+and there it runs without that permission,
+so a status it throws there stands only where that route or the API declares it.
+
 #### the error catalog
 
 titles and details come from an `Error\ErrorCatalog`, by code:
@@ -1471,14 +1537,17 @@ contract describes each source as a parameter of every operation.
 
 ### the contract
 
-the declaration of an API is the one source of its OpenAPI 3.1.2 contract: the paths and the methods
-the declaration enables, the parameters of `filter`, `sort`, `page`, `include` and `fields` with the
-values each route admits, every endpoint with its parameters, its bodies and its responses in each of their
-media types, the documents
-of every request and response, the header fields of the conditional requests and the security
-schemes. `Api::openApiJson()` returns it, and two builds of one
-declaration are one string: pretty printed, slashes unescaped, the members in declaration order and a
-final newline.
+the declaration of an API is the one source of its OpenAPI 3.1.2 contract:
+the paths and the methods the declaration enables,
+the parameters of `filter`, `sort`, `page`, `include` and `fields`
+with the values each route admits,
+every endpoint with its parameters, its bodies and its responses in each of their media types,
+the documents of every request and response, the header fields of the conditional requests,
+the security schemes, and every error status an operation can give:
+those of the library's own checks, and those the plugin declares with `errorResponse()`
+(see [exception mappers](#exception-mappers)).
+`Api::openApiJson()` returns it, and two builds of one declaration are one string:
+pretty printed, slashes unescaped, the members in declaration order and a final newline.
 
 ### the command line
 

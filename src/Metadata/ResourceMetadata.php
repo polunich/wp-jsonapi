@@ -71,6 +71,7 @@ final readonly class ResourceMetadata
      * @param array<value-of<OperationKind>, list<SecurityScheme>> $securitySchemes
      * @param ?list<string> $path the literal segments of the path of the collection route,
      *                            below which every route of the type lies; `[$type]` when null
+     * @param array<value-of<OperationKind>, array<int, string>> $errorResponses
      *
      * @throws InvalidArgumentException when the type is no member name;
      *                                  the path is empty or holds an empty segment;
@@ -96,6 +97,9 @@ final readonly class ResourceMetadata
      *                                  security schemes are declared
      *                                  for a kind of no resource route or one not enabled,
      *                                  or name a scheme twice;
+     *                                  error responses are declared
+     *                                  for a kind of no resource route or one not enabled,
+     *                                  or one is refused by `DeclaredErrorResponses`;
      *                                  or the description is empty
      */
     public function __construct(
@@ -117,6 +121,7 @@ final readonly class ResourceMetadata
         public array $queryParameters = [],
         public array $securitySchemes = [],
         ?array $path = null,
+        public array $errorResponses = [],
     ) {
         if (!MemberName::isValid($type)) {
             throw new InvalidArgumentException(sprintf(
@@ -189,6 +194,13 @@ final readonly class ResourceMetadata
             sprintf('type "%s"', $type),
             'a relationship declares the security schemes of its routes with its own securitySchemes()',
         );
+        RouteErrorResponses::check(
+            $errorResponses,
+            RouteOwner::Resource->kinds(),
+            $this->enables(...),
+            sprintf('type "%s"', $type),
+            'a relationship declares the error responses of its routes with its own errorResponse()',
+        );
     }
 
     /**
@@ -208,6 +220,14 @@ final readonly class ResourceMetadata
     }
 
     /**
+     * @return array<int, string> status => description, in declaration order
+     */
+    public function errorResponsesOf(OperationKind $kind): array
+    {
+        return $this->errorResponses[$kind->value] ?? [];
+    }
+
+    /**
      * the parameter that carries the id in every route of the type that addresses one,
      * read by the id codec
      */
@@ -219,6 +239,31 @@ final readonly class ResourceMetadata
     public function requiresPreconditions(): bool
     {
         return $this->versionPolicy?->preconditionsRequired === true;
+    }
+
+    /**
+     * whether an operation of the kind gets 428 without `If-Match`
+     */
+    public function requiresIfMatch(OperationKind $kind): bool
+    {
+        return $kind->isConditionalWrite() && $this->requiresPreconditions();
+    }
+
+    /**
+     * whether the preconditions of an operation of the kind compare an entity tag,
+     * built from the version the type declares
+     */
+    public function comparesEntityTag(OperationKind $kind): bool
+    {
+        return $this->versionPolicy !== null && $kind->mayCompareEntityTag();
+    }
+
+    /**
+     * whether the 200 or the 201 of an operation of the kind carries the entity tag of its record
+     */
+    public function carriesEntityTag(OperationKind $kind): bool
+    {
+        return $this->versionPolicy !== null && $kind->mayCarryEntityTag();
     }
 
     /**

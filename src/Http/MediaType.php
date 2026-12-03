@@ -298,6 +298,27 @@ final readonly class MediaType
     }
 
     /**
+     * whether some media type is admitted by both:
+     * their types and subtypes agree where neither is `*`,
+     * and no parameter both carry has two values.
+     * two that do not admit each other may still overlap:
+     * `text/csv;charset=utf-8` and `text/csv;header=present`
+     * both admit `text/csv;charset=utf-8;header=present`
+     */
+    public function overlaps(self $other): bool
+    {
+        // `$common` carries only the type, subtype and parameters one of the two fixes,
+        // so where either refuses it, no media type is admitted by both
+        $common = new self(
+            $this->type === self::WILDCARD ? $other->type : $this->type,
+            $this->subtype === self::WILDCARD ? $other->subtype : $this->subtype,
+            $this->parameters + $other->parameters,
+        );
+
+        return $this->admits($common) && $other->admits($common);
+    }
+
+    /**
      * the precedence of a media range among those admitting one type (RFC 9110 12.5.1):
      * the full wildcard below `text/*` below `text/plain`,
      * and each parameter one step more specific

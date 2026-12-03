@@ -22,6 +22,7 @@ declare(strict_types=1);
 
 namespace Polunich\WpJsonApi\Metadata;
 
+use Polunich\WpJsonApi\Http\MediaType;
 use Polunich\WpJsonApi\Routing\PathTemplate;
 
 /**
@@ -51,6 +52,18 @@ abstract readonly class Route
      * the route as a message names it, such as `fetch_resource route of type "pets"`
      */
     abstract public function subject(): string;
+
+    /**
+     * the extensions the route applies, never the client's
+     *
+     * @return list<string>
+     */
+    abstract public function extensions(): array;
+
+    /**
+     * @return list<MediaType>
+     */
+    abstract public function readableMediaTypes(): array;
 
     /** case-sensitive, as RFC 9110 (section 9) defines the method token */
     final public function respondsTo(string $method): bool

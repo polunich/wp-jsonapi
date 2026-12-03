@@ -98,6 +98,9 @@ final class Endpoint
 
     private ?PaginationPolicy $paginationPolicy = null;
 
+    /** @var array<int, string> status => description */
+    private array $errorResponses = [];
+
     /**
      * @internal created by the builder of the API
      *
@@ -230,6 +233,30 @@ final class Endpoint
 
         $this->responses[$status] = $response;
         $this->jsonApiRank ??= count($this->mediaResponses);
+
+        return $this;
+    }
+
+    /**
+     * an error response the contract lists for the endpoint, of a status the project's code picks:
+     * that of a `JsonApiException` the handler, the permission or a store throws,
+     * or the one an exception mapper returns for what they throw.
+     * the library derives only the statuses of its own checks;
+     * where it derives this one too, the declared description is appended to its own.
+     * no response changes: a status declared nowhere is still sent, missing from the contract
+     *
+     * @param int    $status      4xx or 5xx, which the API build checks
+     * @param string $description what the status means on this endpoint; never empty
+     *
+     * @throws InvalidArgumentException when an error response of that status is written twice
+     */
+    public function errorResponse(int $status, string $description): self
+    {
+        if (array_key_exists($status, $this->errorResponses)) {
+            throw WrittenTwice::refusal($this->owner(), sprintf('an error response of %d', $status));
+        }
+
+        $this->errorResponses[$status] = $description;
 
         return $this;
     }
@@ -439,6 +466,7 @@ final class Endpoint
             $this->securitySchemes,
             $this->defaultSort,
             $this->paginationPolicy,
+            $this->errorResponses,
         );
     }
 

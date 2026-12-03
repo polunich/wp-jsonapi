@@ -34,6 +34,7 @@ use Polunich\WpJsonApi\Http\IfMatch;
 use Polunich\WpJsonApi\Http\IfNoneMatch;
 use Polunich\WpJsonApi\Http\Method;
 use Polunich\WpJsonApi\Http\VersionTag;
+use Polunich\WpJsonApi\Metadata\Endpoint\ResponseMetadata;
 use Polunich\WpJsonApi\Metadata\EndpointMetadata;
 use Polunich\WpJsonApi\Metadata\ResourceRegistry;
 use Polunich\WpJsonApi\Operation\OperationKind;
@@ -46,12 +47,13 @@ use UnexpectedValueException;
  * kept in one class so that the tag and its comparison cannot drift apart.
  *
  * a tag covers the record version, the content language and the applied ext and profile.
- * none is written where a representation is not one record under one negotiation:
+ * none is written:
  *
  * - inside an atomic request, where a failing version accessor would roll back a success;
- * - for a request that supplies `include`;
- * - for a type without a version policy;
- * - for a collection, the related route, a 202 or a 204, whose results carry none by construction.
+ * - for a request that supplies `include`, as the tag would not cover the included resources;
+ * - for a response the metadata rules out,
+ *   by `ResourceMetadata::carriesEntityTag()` or `ResourceRegistry::endpointCarriesEntityTag()`;
+ * - for a 202 or a 204, whose results carry none by construction.
  *
  * a representation without a tag still matches `If-Match: *` and never a list of tags,
  * so `evaluate()` runs for every kind, the collection route and a create included.
@@ -64,9 +66,7 @@ use UnexpectedValueException;
  * the operations of an atomic request carry no precondition of their own,
  * so a type that requires one refuses their writes to existing resources with 428.
  *
- * `evaluateEndpoint()` evaluates an endpoint against its precondition record,
- * the one record whose tag it carries;
- * `If-Match` is required where the endpoint writes that record and its type requires preconditions
+ * `evaluateEndpoint()` runs the same evaluation for an endpoint, against its precondition record
  *
  * @internal
  */
@@ -75,10 +75,50 @@ final readonly class Preconditions
     public function __construct(private ResourceRegistry $resources) {}
 
     /**
+     * @param string  $type   the type of the record the response represents,
+     *                        the parent of a relationship
+     * @param ?object $record that record
+     *
      * @throws OutOfBoundsException     when the type is not declared
      * @throws UnexpectedValueException when the project's version accessor returns no string
      */
-    public function entityTag(string $type, ?object $record, ExecutionContext $context): ?EntityTag
+    public function responseEntityTag(
+        OperationKind $kind,
+        string $type,
+        ?object $record,
+        ExecutionContext $context,
+    ): ?EntityTag {
+        return $this->resources->get($type)->carriesEntityTag($kind)
+            ? $this->entityTag($type, $record, $context)
+            : null;
+    }
+
+    /**
+     * @param ?object $record the record the response represents
+     *
+     * @throws OutOfBoundsException     when the type of the response is not declared
+     * @throws UnexpectedValueException when the project's version accessor returns no string
+     */
+    public function endpointResponseEntityTag(
+        EndpointMetadata $endpoint,
+        ResponseMetadata $response,
+        ?object $record,
+        ExecutionContext $context,
+    ): ?EntityTag {
+        $type = $response->type;
+
+        if ($type === null || !$this->resources->endpointCarriesEntityTag($endpoint, $response)) {
+            return null;
+        }
+
+        return $this->entityTag($type, $record, $context);
+    }
+
+    /**
+     * @throws OutOfBoundsException     when the type is not declared
+     * @throws UnexpectedValueException when the project's version accessor returns no string
+     */
+    private function entityTag(string $type, ?object $record, ExecutionContext $context): ?EntityTag
     {
         if ($context->isAtomic() || $context->includeSupplied || $record === null) {
             return null;
@@ -109,37 +149,33 @@ final readonly class Preconditions
         ?object $record,
         ExecutionContext $context,
     ): ?NotModifiedResult {
-        // the related route carries no tag, though the loaded parent could give one
-        $current = $kind === OperationKind::FetchRelated ? null : $this->entityTag($type, $record, $context);
+        $resource = $this->resources->get($type);
+        $current = $resource->comparesEntityTag($kind) ? $this->entityTag($type, $record, $context) : null;
 
-        return $this->evaluateTag($current, $this->requiresPrecondition($kind, $type), $context);
+        return $this->evaluateTag($current, $resource->requiresIfMatch($kind), $context);
     }
 
     /**
-     * @param ?string $type   the type of the precondition record,
-     *                        `null` for an endpoint without one
-     * @param ?object $record the precondition record
+     * @param ?object $record the precondition record, `null` where the request compares none
      *
      * @return ?NotModifiedResult a 304 to send instead of running the handler
      *
      * @throws PreconditionRequiredException 428 precondition_required, source.header If-Match
      * @throws PreconditionFailedException   412 invalid_precondition or precondition_failed
-     * @throws OutOfBoundsException          when the type is not declared
+     * @throws OutOfBoundsException          when the precondition type is not declared
      * @throws UnexpectedValueException      when the project's version accessor returns no string
      */
     public function evaluateEndpoint(
         EndpointMetadata $endpoint,
-        ?string $type,
         ?object $record,
         ExecutionContext $context,
     ): ?NotModifiedResult {
-        if ($type === null || $record === null) {
-            return $this->evaluateTag(null, false, $context);
-        }
+        $type = $endpoint->preconditionType();
+        $current = $type !== null && $record !== null && $this->resources->endpointComparesEntityTag($endpoint)
+            ? $this->entityTag($type, $record, $context)
+            : null;
 
-        $required = $endpoint->writesPreconditionRecord() && $this->resources->get($type)->requiresPreconditions();
-
-        return $this->evaluateTag($this->entityTag($type, $record, $context), $required, $context);
+        return $this->evaluateTag($current, $this->resources->endpointRequiresIfMatch($endpoint), $context);
     }
 
     /**
@@ -265,7 +301,7 @@ final readonly class Preconditions
      */
     public function refuseUnconditionalOperation(OperationKind $kind, string $type): void
     {
-        if ($this->requiresPrecondition($kind, $type)) {
+        if ($this->resources->get($type)->requiresIfMatch($kind)) {
             throw self::preconditionRequired();
         }
     }
@@ -279,14 +315,6 @@ final readonly class Preconditions
         return new PreconditionFailedException([
             new ErrorDescription(ErrorCode::PreconditionFailed, ['field' => $field], header: $field),
         ]);
-    }
-
-    /**
-     * @throws OutOfBoundsException when the type is not declared
-     */
-    private function requiresPrecondition(OperationKind $kind, string $type): bool
-    {
-        return $kind->isConditionalWrite() && $this->resources->get($type)->requiresPreconditions();
     }
 
     private static function preconditionRequired(): PreconditionRequiredException

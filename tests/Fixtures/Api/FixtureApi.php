@@ -61,7 +61,11 @@ use ReflectionProperty;
  *
  * the collection of `orders` and the related route of the `owner` of a pet are excluded
  * and respond with 403; the route of one customer and the related route of the `customer`
- * of an order are excluded too, and an endpoint responds in the place of each
+ * of an order are excluded too, and an endpoint responds in the place of each.
+ *
+ * the 423 of deleting a pet `InMemoryStore::reserve()` marks
+ * and the 409 of an adoption by the customer who owns the pet already
+ * come from exceptions of the plugin's own, not `JsonApiException`s, through `exceptionMappers()`
  *
  * @internal
  */
@@ -158,7 +162,12 @@ final class FixtureApi
                     ->removable()
                     ->defaultSort('placedAt')
                     ->pagination(5, 20)
-                    ->queryParameter(OperationKind::FetchRelated, 'placedAfter', new DateTimeCodec()),
+                    ->queryParameter(OperationKind::FetchRelated, 'placedAfter', new DateTimeCodec())
+                    ->errorResponse(
+                        OperationKind::AddToRelationship,
+                        409,
+                        'an order the request adds belongs to another pet',
+                    ),
             )
             ->reader($storeImplementation)
             ->loader($storeImplementation)
@@ -176,7 +185,8 @@ final class FixtureApi
             ->maxIncludeDepth(2)
             ->queryParameter(OperationKind::FetchCollection, 'namePrefix', new StringCodec(1, 200))
             ->queryParameter(OperationKind::CreateResource, 'notifyOwner', new BooleanCodec())
-            ->securitySchemes(OperationKind::CreateResource, SecurityScheme::restNonce());
+            ->securitySchemes(OperationKind::CreateResource, SecurityScheme::restNonce())
+            ->errorResponse(OperationKind::DeleteResource, 423, 'the pet is reserved by an adoption under way');
 
         $customers = ResourceType::make(InMemoryStore::CUSTOMERS)
             ->id(new DigitsCodec(), static function (Record $record): string {
@@ -262,7 +272,12 @@ final class FixtureApi
             ->resource($customers)
             ->resource($orders)
             ->transactionBoundary($storeImplementation)
-            ->languageSources(LanguageSource::queryParameter('uiLocale'), LanguageSource::acceptLanguage());
+            ->languageSources(LanguageSource::queryParameter('uiLocale'), LanguageSource::acceptLanguage())
+            ->errorResponse(503, 'the store is closed for maintenance');
+
+        foreach (self::exceptionMappers() as $mapper) {
+            $api->exceptionMapper($mapper);
+        }
 
         $api->atomic('/operations')
             ->name('atomicOperations');
@@ -302,6 +317,7 @@ final class FixtureApi
             ->body(BodyShape::toOne(InMemoryStore::CUSTOMERS))
             ->responds(ResponseShape::record('id'))
             ->permission($writePermissionImplementation)
+            ->errorResponse(409, 'the customer who adopts the pet owns it already')
             ->description('the customer the body names adopts the pet');
 
         $api->get('/pets/recent', Implementation::instance(FixtureEndpoints::recentPets($store)))
@@ -391,11 +407,6 @@ final class FixtureApi
     }
 
     /**
-     * composed where WordPress is not loaded,
-     * so links come from a `rest_url()` stand-in that prefixes `REST_ROOT`.
-     * the metadata is read from a built `Api`,
-     * so requests run through the declaration the contract is built from
-     *
      * @param list<Challenge> $challenges
      */
     public static function server(
@@ -405,6 +416,17 @@ final class FixtureApi
         bool $authenticated = true,
         array $challenges = [],
     ): Server {
+        return self::compose(self::metadata($store, $writePermission), $logger, $authenticated, $challenges);
+    }
+
+    /**
+     * read from a built `Api`, the way the contract is generated,
+     * so requests run through the routes the contract documents
+     */
+    public static function metadata(
+        InMemoryStore $store,
+        OperationPermission&EndpointPermission $writePermission,
+    ): ApiMetadata {
         $metadata = (new ReflectionProperty(
             Api::class,
             'metadata',
@@ -414,6 +436,21 @@ final class FixtureApi
             throw new LogicException('an API carries its metadata');
         }
 
+        return $metadata;
+    }
+
+    /**
+     * composed without WordPress,
+     * so links come from a `rest_url()` stand-in that prefixes `REST_ROOT`
+     *
+     * @param list<Challenge> $challenges
+     */
+    public static function compose(
+        ApiMetadata $metadata,
+        LoggerInterface $logger,
+        bool $authenticated = true,
+        array $challenges = [],
+    ): Server {
         return Server::compose(
             $metadata,
             new ContainerImplementationResolver(),
@@ -424,9 +461,19 @@ final class FixtureApi
             PetsApi::challengeProvider($challenges),
             null,
             null,
-            [],
+            self::exceptionMappers(),
             false,
             $logger,
         );
+    }
+
+    /**
+     * registered by `define()` and passed by `compose()` again, as `ApiMetadata` carries no mappers
+     *
+     * @return list<PetOwnedAlreadyMapper|PetReservedMapper>
+     */
+    private static function exceptionMappers(): array
+    {
+        return [new PetOwnedAlreadyMapper(), new PetReservedMapper()];
     }
 }

@@ -174,16 +174,16 @@ final class PathBuilderTest extends TestCase
         yield 'a collection reading has no target to miss, so no 404' => [
             '/pets',
             'get',
-            [200, 400, 401, 403, 406, 500],
+            [200, 304, 400, 401, 403, 406, 412, 415, 500],
         ];
 
         yield 'a create responds with 201 and the errors of a document' => [
             '/pets',
             'post',
-            [201, 400, 401, 403, 404, 406, 409, 415, 422, 500],
+            [201, 400, 401, 403, 404, 406, 409, 412, 415, 422, 500],
         ];
 
-        yield 'a resource reading' => ['/pets/{id}', 'get', [200, 400, 401, 403, 404, 406, 500]];
+        yield 'a resource reading' => ['/pets/{id}', 'get', [200, 304, 400, 401, 403, 404, 406, 412, 415, 500]];
 
         yield 'an update is conditional and reads a document' => [
             '/pets/{id}',
@@ -194,22 +194,39 @@ final class PathBuilderTest extends TestCase
         yield 'a delete is conditional and reads no document' => [
             '/pets/{id}',
             'delete',
-            [204, 400, 401, 403, 404, 406, 409, 412, 500],
+            [204, 400, 401, 403, 404, 406, 409, 412, 415, 500],
         ];
 
-        yield 'a related reading' => ['/pets/{id}/owner', 'get', [200, 400, 401, 403, 404, 406, 500]];
+        yield 'a related reading' => ['/pets/{id}/owner', 'get', [200, 304, 400, 401, 403, 404, 406, 412, 415, 500]];
 
         yield 'a relationship reading' => [
             '/pets/{id}/relationships/owner',
             'get',
-            [200, 400, 401, 403, 404, 406, 500],
+            [200, 304, 400, 401, 403, 404, 406, 412, 415, 500],
         ];
 
-        yield 'a relationship write responds with 200 with the linkage read back' => [
+        yield 'a relationship write responds with the linkage read back, or with 204 where none can be read' => [
             '/pets/{id}/relationships/orders',
             'post',
-            [200, 400, 401, 403, 404, 406, 409, 412, 415, 422, 500],
+            [200, 204, 400, 401, 403, 404, 406, 409, 412, 415, 422, 500],
         ];
+    }
+
+    public function testEveryRelationshipWriteRespondsWithoutContentWhereItsResourceIsGone(): void
+    {
+        $paths = self::pathsOf(self::petstore());
+
+        foreach ([
+            ['/pets/{id}/relationships/owner', 'patch'],
+            ['/pets/{id}/relationships/orders', 'post'],
+            ['/pets/{id}/relationships/orders', 'delete'],
+        ] as [$path, $method]) {
+            $responses = get_object_vars(SchemaMembers::object(self::operationOf($paths, $path, $method), 'responses'));
+            $gone = SchemaMembers::object($responses, '204');
+
+            self::assertObjectNotHasProperty('content', $gone, sprintf('%s %s', $method, $path));
+            self::assertSame(['Vary'], array_keys(self::map($gone, 'headers')), sprintf('%s %s', $method, $path));
+        }
     }
 
     /**
@@ -400,7 +417,6 @@ final class PathBuilderTest extends TestCase
         $delete = self::operationOf(self::pathsOf(self::petstore()), '/pets/{id}', 'delete');
 
         self::assertObjectNotHasProperty('requestBody', $delete);
-        self::assertNotContains(415, self::statusesOf($delete));
         self::assertNotContains(422, self::statusesOf($delete));
     }
 
@@ -412,7 +428,7 @@ final class PathBuilderTest extends TestCase
         self::assertContains('If-None-Match', self::parameterNames($reading));
         self::assertContains(304, self::statusesOf($reading));
         self::assertEquals(
-            ['ETag', 'Vary'],
+            ['Vary', 'ETag'],
             array_keys(self::map(
                 SchemaMembers::object(get_object_vars(SchemaMembers::object($reading, 'responses')), '304'),
                 'headers',
@@ -446,12 +462,28 @@ final class PathBuilderTest extends TestCase
         self::assertNotContains(428, self::statusesOf($unversioned));
     }
 
-    public function testAnUnversionedReadingDocumentsNoConditionalReading(): void
+    /**
+     * the preconditions are evaluated on a type without a version too,
+     * whose representation carries no entity tag and so matches `*` alone
+     */
+    public function testAnUnversionedReadingIsConditionalOnAnyCurrentRepresentation(): void
     {
         $reading = self::operationOf(self::pathsOf(self::petstore()), '/pets/{id}', 'get');
+        $responses = get_object_vars(SchemaMembers::object($reading, 'responses'));
 
-        self::assertNotContains('If-None-Match', self::parameterNames($reading));
-        self::assertNotContains(304, self::statusesOf($reading));
+        self::assertSame(
+            ['include', 'fields[pets]', 'fields[customers]', 'fields[orders]', 'If-Match', 'If-None-Match'],
+            array_slice(self::parameterNames($reading), 0, 6),
+        );
+        self::assertSame(['Vary'], array_keys(self::map(SchemaMembers::object($responses, '304'), 'headers')));
+        self::assertStringStartsWith(
+            'the If-None-Match field of the request is "*"',
+            SchemaMembers::text(SchemaMembers::object($responses, '304'), 'description'),
+        );
+        self::assertStringStartsWith(
+            'the If-Match field of the request is malformed, or no entity tag it lists is the current one',
+            SchemaMembers::text(SchemaMembers::object($responses, '412'), 'description'),
+        );
     }
 
     public function testAMonitorTypeAddsTheAcceptedResponseOfItsKind(): void
@@ -508,7 +540,8 @@ final class PathBuilderTest extends TestCase
             '204',
         );
 
-        self::assertSame(['description'], array_keys((array) $delete));
+        self::assertSame(['description', 'headers'], array_keys((array) $delete));
+        self::assertSame(['Vary'], array_keys(self::map($delete, 'headers')));
     }
 
     public function testAnAtomicRouteIsWrittenWhereTheApiDeclaresOne(): void
@@ -591,7 +624,19 @@ final class PathBuilderTest extends TestCase
                 'content',
             ),
         );
-        self::assertSame([200, 204, 400, 401, 403, 404, 406, 409, 415, 422, 500], self::statusesOf($operation));
+        self::assertSame(
+            [200, 204, 400, 401, 403, 404, 406, 409, 412, 415, 422, 500],
+            self::statusesOf($operation),
+        );
+        self::assertStringStartsWith(
+            'the request carries If-Match, which never holds on an atomic route',
+            SchemaMembers::text(
+                SchemaMembers::object(get_object_vars(SchemaMembers::object($operation, 'responses')), '412'),
+                'description',
+            ),
+        );
+        self::assertStringStartsWith('never holds here', self::descriptionOf($operation, 'If-Match'));
+        self::assertNotContains('If-None-Match', self::parameterNames($operation));
     }
 
     public function testANameOutsideTheAlphabetOfAPathIsPercentEncoded(): void
@@ -671,6 +716,7 @@ final class PathBuilderTest extends TestCase
                 'fields[pets]',
                 'fields[customers]',
                 'fields[orders]',
+                'If-Match',
                 '#/components/parameters/uiLocale.query',
                 self::ACCEPT_LANGUAGE_REFERENCE,
             ],
@@ -687,7 +733,7 @@ final class PathBuilderTest extends TestCase
         $api = self::languagePetstore(new LanguageSources([]));
 
         self::assertSame(
-            ['If-Match'],
+            ['If-Match', 'If-None-Match'],
             self::parameterNames(self::operationOf(self::pathsOf($api), '/pets/{id}', 'delete')),
         );
     }
@@ -839,10 +885,6 @@ final class PathBuilderTest extends TestCase
         self::assertObjectNotHasProperty('tags', self::operationOf($paths, '/stats', 'get'));
     }
 
-    /**
-     * the operation carries the path parameters, which override those of the path item
-     * when it shares one with a route of another codec (OpenAPI 3.1.2, Operation Object)
-     */
     public function testAnEndpointCarriesThePathParametersInItsOperation(): void
     {
         $paths = self::pathsOf(self::endpointPetstore([
@@ -861,7 +903,16 @@ final class PathBuilderTest extends TestCase
 
         self::assertObjectNotHasProperty('parameters', SchemaMembers::object($paths, '/pets/{id}/adopt'));
         self::assertSame(
-            ['id', 'include', 'fields[pets]', 'fields[customers]', 'fields[orders]', self::ACCEPT_LANGUAGE_REFERENCE],
+            [
+                'id',
+                'include',
+                'fields[pets]',
+                'fields[customers]',
+                'fields[orders]',
+                'If-Match',
+                'If-None-Match',
+                self::ACCEPT_LANGUAGE_REFERENCE,
+            ],
             self::parameterNames($adopt),
         );
         self::assertSame('path', self::parameterOf($adopt, 'id')['in']);
@@ -932,7 +983,7 @@ final class PathBuilderTest extends TestCase
         ];
     }
 
-    public function testNoContentOfAnEndpointHasNeitherContentNorHeaderFields(): void
+    public function testNoContentOfAnEndpointCarriesNoContentAndVaryAlone(): void
     {
         $api = self::endpointPetstore([Samples::endpoint(responses: [204 => new ResponseMetadata(
             ResponseShapeKind::NoContent,
@@ -947,12 +998,13 @@ final class PathBuilderTest extends TestCase
             '204',
         );
 
-        self::assertSame(['description'], array_keys(get_object_vars($response)));
+        self::assertSame(['description', 'headers'], array_keys(get_object_vars($response)));
+        self::assertSame(['Vary'], array_keys(self::map($response, 'headers')));
     }
 
     /**
      * a GET reads the precondition record,
-     * so it is conditional on If-None-Match and can respond with 304
+     * so its 304 names the entity tag of that record
      */
     public function testASafeEndpointWithAPreconditionRecordReadsIfNoneMatch(): void
     {
@@ -970,12 +1022,20 @@ final class PathBuilderTest extends TestCase
                 'fields[pets]',
                 'fields[customers]',
                 'fields[orders]',
+                'If-Match',
                 'If-None-Match',
                 self::ACCEPT_LANGUAGE_REFERENCE,
             ],
             self::parameterNames($operation),
         );
-        self::assertSame([200, 304, 400, 401, 403, 404, 406, 415, 500], self::statusesOf($operation));
+        self::assertSame([200, 304, 400, 401, 403, 404, 406, 412, 415, 500], self::statusesOf($operation));
+        self::assertSame(
+            ['Vary', 'ETag'],
+            array_keys(self::map(
+                SchemaMembers::object(get_object_vars(SchemaMembers::object($operation, 'responses')), '304'),
+                'headers',
+            )),
+        );
     }
 
     /**
@@ -1017,7 +1077,8 @@ final class PathBuilderTest extends TestCase
 
     /**
      * 404 where the path has a parameter, 409 where the body names a type or an id,
-     * 422 where there is a body
+     * 422 where there is a body; 412 on every endpoint, which evaluates its preconditions,
+     * and 304 on one that reads
      *
      * @param list<int> $statuses
      */
@@ -1041,16 +1102,20 @@ final class PathBuilderTest extends TestCase
      */
     public static function pipelines(): iterable
     {
-        yield 'no parameter and no body' => [self::statsEndpoint(), '/stats', [200, 400, 401, 403, 406, 415, 500]];
+        yield 'no parameter and no body' => [
+            self::statsEndpoint(),
+            '/stats',
+            [200, 304, 400, 401, 403, 406, 412, 415, 500],
+        ];
         yield 'a body of linkage' => [
             Samples::endpoint(body: new BodyMetadata(BodyShapeKind::ToOne, 'customers', null, null)),
             '/pets/{id}/adopt',
-            [200, 400, 401, 403, 404, 406, 409, 415, 422, 500],
+            [200, 400, 401, 403, 404, 406, 409, 412, 415, 422, 500],
         ];
         yield 'a body of meta' => [
             Samples::endpoint(body: new BodyMetadata(BodyShapeKind::Meta, null, null, new StringCodec())),
             '/pets/{id}/adopt',
-            [200, 400, 401, 403, 404, 406, 415, 422, 500],
+            [200, 400, 401, 403, 404, 406, 412, 415, 422, 500],
         ];
     }
 
@@ -1071,10 +1136,6 @@ final class PathBuilderTest extends TestCase
         self::assertObjectNotHasProperty('requestBody', self::operationOf($paths, '/stats', 'get'));
     }
 
-    /**
-     * a JSON body by its codec, a form as an object of its fields and files,
-     * bytes as an empty media type object
-     */
     public function testTheBodiesInOtherMediaTypesAreDescribedByTheirKind(): void
     {
         $endpoint = Samples::endpoint(
@@ -1121,7 +1182,7 @@ final class PathBuilderTest extends TestCase
         self::assertEquals(new stdClass(), $content['image/png']);
         $responses = get_object_vars(SchemaMembers::object($operation, 'responses'));
 
-        self::assertSame([204, 400, 401, 403, 404, 406, 413, 415, 422, 500], array_keys($responses));
+        self::assertSame([204, 400, 401, 403, 404, 406, 412, 413, 415, 422, 500], array_keys($responses));
         self::assertArrayHasKey('Accept', self::map(SchemaMembers::object($responses, '415'), 'headers'));
     }
 
@@ -1159,6 +1220,37 @@ final class PathBuilderTest extends TestCase
         );
 
         self::assertObjectNotHasProperty('required', $body);
+    }
+
+    /**
+     * a request without content is read as the empty document of an endpoint that reads one,
+     * and refused, so a form beside the document that requires nothing leaves the body required
+     */
+    public function testAFormThatRequiresNothingBesideADocumentLeavesTheBodyRequired(): void
+    {
+        $endpoint = Samples::endpoint(
+            body: new BodyMetadata(BodyShapeKind::ToOne, 'customers', null, null),
+            mediaBodies: [
+                new MediaBodyMetadata(
+                    self::mediaType('application/x-www-form-urlencoded'),
+                    MediaBodyShapeKind::Form,
+                    null,
+                    [
+                        new FormFieldMetadata('note', new StringCodec(), false),
+                    ],
+                ),
+            ],
+        );
+        $body = SchemaMembers::object(
+            self::operationOf(self::pathsOf(self::endpointPetstore([$endpoint])), '/pets/{id}/adopt', 'post'),
+            'requestBody',
+        );
+
+        self::assertSame(
+            [MediaType::JSON_API, 'application/x-www-form-urlencoded'],
+            array_keys(self::map($body, 'content')),
+        );
+        self::assertTrue($body->required);
     }
 
     /**
@@ -1346,6 +1438,202 @@ final class PathBuilderTest extends TestCase
         self::assertNull($security('/pets/{id}/relationships/owner', 'get'));
         self::assertSame('[{"restNonce":[]},{"applicationPasswords":[]},{}]', $security('/pets/{id}/adopt', 'post'));
         self::assertSame('[{"restNonce":[]},{}]', $security('/operations', 'post'));
+    }
+
+    public function testEveryOperationEvaluatesItsPreconditions(): void
+    {
+        foreach (self::everyOperation() as [$method, $path, $operation]) {
+            $statuses = self::statusesOf($operation);
+            $names = self::parameterNames($operation);
+            $where = sprintf('%s %s', $method, $path);
+
+            self::assertContains(412, $statuses, $where);
+            self::assertSame($method === 'get', in_array(304, $statuses, true), $where);
+
+            if ($path === '/operations') {
+                self::assertContains('If-Match', $names, $where);
+                self::assertNotContains('If-None-Match', $names, $where);
+            } else {
+                $ifMatch = array_search('If-Match', $names, true);
+
+                self::assertIsInt($ifMatch, $where);
+                self::assertSame('If-None-Match', $names[$ifMatch + 1] ?? null, $where);
+            }
+        }
+    }
+
+    public function testEveryOperationRefusesContentOfAMediaTypeItDoesNotRead(): void
+    {
+        foreach (self::everyOperation() as [$method, $path, $operation]) {
+            self::assertContains(415, self::statusesOf($operation), sprintf('%s %s', $method, $path));
+        }
+    }
+
+    public function testADeclaredStatusIsAResponseOfTheOperationThatDeclaresIt(): void
+    {
+        $paths = self::pathsOf(self::endpointPetstore([
+            Samples::endpoint(errorResponses: [423 => 'another adoption of the pet runs']),
+            self::statsEndpoint(),
+        ]));
+        $adopt = self::operationOf($paths, '/pets/{id}/adopt', 'post');
+        $locked = SchemaMembers::object(get_object_vars(SchemaMembers::object($adopt, 'responses')), '423');
+
+        self::assertSame([200, 400, 401, 403, 404, 406, 412, 415, 423, 500], self::statusesOf($adopt));
+        self::assertSame('another adoption of the pet runs', SchemaMembers::text($locked, 'description'));
+        self::assertSame(['Vary'], array_keys(self::map($locked, 'headers')));
+        self::assertEquals(
+            [MediaType::JSON_API => (object) ['schema' => (object) ['$ref' => '#/components/schemas/errors']]],
+            self::map($locked, 'content'),
+        );
+        self::assertNotContains(423, self::statusesOf(self::operationOf($paths, '/stats', 'get')));
+    }
+
+    public function testTheApiDeclaresAStatusOfEveryOperation(): void
+    {
+        $paths = self::pathsOf(self::api(
+            self::resources(),
+            endpoints: [
+                Samples::endpoint(errorResponses: [503 => 'the adoption office is closed']),
+                Samples::endpoint('petCard', 'GET', '/pets/{id}/card', errorResponses: [503 => 'the store is down']),
+            ],
+            atomicRoutes: [Samples::atomicRoute()],
+            errorResponses: [503 => 'the store is down'],
+        ));
+        $description = static function (string $path, string $method) use ($paths): string {
+            return SchemaMembers::text(
+                SchemaMembers::object(
+                    get_object_vars(SchemaMembers::object(self::operationOf($paths, $path, $method), 'responses')),
+                    '503',
+                ),
+                'description',
+            );
+        };
+
+        foreach (self::operationsOf($paths) as [$method, $path, $operation]) {
+            self::assertContains(503, self::statusesOf($operation), sprintf('%s %s', $method, $path));
+        }
+
+        self::assertSame('the store is down', $description('/pets', 'get'));
+        self::assertSame('the store is down', $description('/operations', 'post'));
+        self::assertSame('the store is down; the adoption office is closed', $description('/pets/{id}/adopt', 'post'));
+        self::assertSame('the store is down', $description('/pets/{id}/card', 'get'));
+    }
+
+    public function testAKindDeclaresTheStatusOfItsRouteAlone(): void
+    {
+        $resources = self::resources();
+        $resources[0] = Samples::resource(
+            'pets',
+            [Samples::attribute('name')],
+            [Samples::toMany(
+                'orders',
+                'orders',
+                updates: [RelationshipUpdate::Add, RelationshipUpdate::Remove],
+                errorResponses: [
+                    OperationKind::AddToRelationship->value => [423 => 'the orders of the pet are frozen'],
+                ],
+            )],
+            [
+                Capability::CollectionReader,
+                Capability::ResourceCreator,
+                Capability::RelatedLoader,
+                Capability::RelationshipAdder,
+                Capability::RelationshipRemover,
+            ],
+            errorResponses: [OperationKind::CreateResource->value => [423 => 'the listing is frozen']],
+        );
+        $paths = self::pathsOf(self::api($resources));
+
+        self::assertContains(423, self::statusesOf(self::operationOf($paths, '/pets', 'post')));
+        self::assertNotContains(423, self::statusesOf(self::operationOf($paths, '/pets', 'get')));
+        self::assertContains(
+            423,
+            self::statusesOf(self::operationOf($paths, '/pets/{id}/relationships/orders', 'post')),
+        );
+        self::assertNotContains(
+            423,
+            self::statusesOf(self::operationOf($paths, '/pets/{id}/relationships/orders', 'delete')),
+        );
+    }
+
+    public function testAnAtomicRouteTakesTheStatusesTheWritesOfItsTypesDeclare(): void
+    {
+        $resources = self::resources();
+        $resources[0] = Samples::resource(
+            'pets',
+            [Samples::attribute('name')],
+            [Samples::toMany(
+                'orders',
+                'orders',
+                updates: [RelationshipUpdate::Add],
+                errorResponses: [OperationKind::AddToRelationship->value => [424 => 'an order of the pet failed']],
+            )],
+            [Capability::ResourceCreator, Capability::RelatedLoader, Capability::RelationshipAdder],
+            errorResponses: [
+                OperationKind::CreateResource->value => [423 => 'the listing is frozen'],
+                OperationKind::FetchResource->value => [410 => 'the pet left the store'],
+            ],
+        );
+        $paths = self::pathsOf(self::api($resources, atomicRoutes: [
+            Samples::atomicRoute(['pets'], 'petOperations', '/pets/operations', errorResponses: [503 => 'closed']),
+            Samples::atomicRoute(['customers'], 'customerOperations', '/customers/operations'),
+        ]));
+        $pets = self::statusesOf(self::operationOf($paths, '/pets/operations', 'post'));
+        $customers = self::statusesOf(self::operationOf($paths, '/customers/operations', 'post'));
+
+        foreach ([423, 424, 503] as $status) {
+            self::assertContains($status, $pets);
+            self::assertNotContains($status, $customers);
+        }
+
+        self::assertNotContains(410, $pets);
+
+        $responses = get_object_vars(
+            SchemaMembers::object(self::operationOf($paths, '/pets/operations', 'post'), 'responses'),
+        );
+
+        self::assertSame(
+            'an operation that creates one resource of type "pets": the listing is frozen',
+            SchemaMembers::text(SchemaMembers::object($responses, '423'), 'description'),
+        );
+        self::assertSame(
+            'an operation that adds members to the relationship "orders" of type "pets": an order of the pet failed',
+            SchemaMembers::text(SchemaMembers::object($responses, '424'), 'description'),
+        );
+        self::assertSame('closed', SchemaMembers::text(SchemaMembers::object($responses, '503'), 'description'));
+    }
+
+    /**
+     * a description is declared for one kind of write, so on an atomic route
+     * one text two operations declare stays apart, each under its own operation
+     */
+    public function testAnAtomicRouteKeepsTheOperationOfEachDeclaredDescription(): void
+    {
+        $resources = self::resources();
+        $resources[0] = Samples::resource(
+            'pets',
+            [Samples::attribute('name')],
+            [],
+            [Capability::ResourceCreator, Capability::ResourceDeleter],
+            errorResponses: [
+                OperationKind::CreateResource->value => [423 => 'the store is frozen'],
+                OperationKind::DeleteResource->value => [423 => 'the store is frozen'],
+            ],
+        );
+        $operation = self::operationOf(
+            self::pathsOf(self::api($resources, atomicRoutes: [Samples::atomicRoute()])),
+            '/operations',
+            'post',
+        );
+
+        self::assertSame(
+            'an operation that creates one resource of type "pets": the store is frozen; an operation that deletes'
+            . ' one resource of type "pets": the store is frozen',
+            SchemaMembers::text(
+                SchemaMembers::object(get_object_vars(SchemaMembers::object($operation, 'responses')), '423'),
+                'description',
+            ),
+        );
     }
 
     /**
@@ -1546,6 +1834,7 @@ final class PathBuilderTest extends TestCase
      * @param list<ResourceMetadata>         $resources
      * @param list<EndpointMetadata>         $endpoints
      * @param ?list<AtomicRouteMetadata> $atomicRoutes
+     * @param array<int, string>             $errorResponses the API's, status => description
      */
     private static function api(
         array $resources,
@@ -1553,6 +1842,7 @@ final class PathBuilderTest extends TestCase
         array $endpoints = [],
         ?LanguageSources $languageSources = null,
         ?array $atomicRoutes = null,
+        array $errorResponses = [],
     ): ApiMetadata {
         $registry = new ResourceRegistry($resources);
 
@@ -1573,7 +1863,52 @@ final class PathBuilderTest extends TestCase
             $languageSources ?? Samples::languageSources(),
             NamingPolicy::SnakeCase,
             true,
+            $errorResponses,
         );
+    }
+
+    /**
+     * every operation of the petstore,
+     * with an endpoint that writes, one that reads and the atomic route
+     *
+     * @return list<array{string, string, stdClass}> method, path and operation
+     */
+    private static function everyOperation(): array
+    {
+        $operations = self::operationsOf(self::pathsOf(self::api(
+            self::resources(),
+            endpoints: [Samples::endpoint(), self::statsEndpoint()],
+            atomicRoutes: [Samples::atomicRoute()],
+        )));
+
+        self::assertCount(
+            18,
+            $operations,
+            'the 15 operations of the routes of the three types, the 2 endpoints and the atomic route',
+        );
+
+        return $operations;
+    }
+
+    /**
+     * @param array<string, stdClass> $paths
+     *
+     * @return list<array{string, string, stdClass}> method, path and operation
+     */
+    private static function operationsOf(array $paths): array
+    {
+        $operations = [];
+
+        foreach ($paths as $path => $item) {
+            foreach (get_object_vars($item) as $method => $operation) {
+                if ($method !== 'parameters') {
+                    self::assertInstanceOf(stdClass::class, $operation);
+                    $operations[] = [$method, $path, $operation];
+                }
+            }
+        }
+
+        return $operations;
     }
 
     /**
@@ -1659,6 +1994,15 @@ final class PathBuilderTest extends TestCase
         }
 
         self::fail(sprintf('the operation reads the parameter "%s"', $name));
+    }
+
+    private static function descriptionOf(stdClass $operation, string $parameter): string
+    {
+        $description = self::parameterOf($operation, $parameter)['description'] ?? null;
+
+        self::assertIsString($description);
+
+        return $description;
     }
 
     /**

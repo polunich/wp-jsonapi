@@ -107,7 +107,6 @@ final readonly class EndpointPipeline
 
         $notModified = $this->preconditions->evaluateEndpoint(
             $endpoint,
-            $parameter === null ? null : $endpoint->bindings[$parameter],
             $parameter === null ? null : $records[$parameter],
             $context,
         );

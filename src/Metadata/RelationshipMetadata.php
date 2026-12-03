@@ -61,6 +61,7 @@ final readonly class RelationshipMetadata
      * @param bool                     $deprecated  marked deprecated in the contract
      * @param array<value-of<OperationKind>, list<QueryParameterMetadata>> $queryParameters
      * @param array<value-of<OperationKind>, list<SecurityScheme>> $securitySchemes
+     * @param array<value-of<OperationKind>, array<int, string>> $errorResponses
      *
      * @throws InvalidArgumentException when the name is no field name,
      *                                  or the related type no type name;
@@ -78,6 +79,9 @@ final readonly class RelationshipMetadata
      *                                  security schemes are declared
      *                                  for a kind of no relationship route or one not enabled,
      *                                  or name a scheme twice;
+     *                                  error responses are declared
+     *                                  for a kind of no relationship route or one not enabled,
+     *                                  or one is refused by `DeclaredErrorResponses`;
      *                                  or the description is empty
      */
     public function __construct(
@@ -97,6 +101,7 @@ final readonly class RelationshipMetadata
         public bool $deprecated,
         public array $queryParameters = [],
         public array $securitySchemes = [],
+        public array $errorResponses = [],
     ) {
         ResourceFieldName::check($name, 'relationship');
         DeclaredText::check($description, sprintf('relationship "%s"', $name), 'description');
@@ -170,6 +175,14 @@ final readonly class RelationshipMetadata
             'the routes of the resources take the security schemes their type declares with its own'
             . ' securitySchemes()',
         );
+        RouteErrorResponses::check(
+            $errorResponses,
+            $kinds,
+            $this->enables(...),
+            sprintf('relationship "%s"', $name),
+            'the routes of the resources take the error responses their type declares with its own'
+            . ' errorResponse()',
+        );
     }
 
     /**
@@ -186,6 +199,14 @@ final readonly class RelationshipMetadata
     public function securitySchemesOf(OperationKind $kind): ?array
     {
         return $this->securitySchemes[$kind->value] ?? null;
+    }
+
+    /**
+     * @return array<int, string> status => description, in declaration order
+     */
+    public function errorResponsesOf(OperationKind $kind): array
+    {
+        return $this->errorResponses[$kind->value] ?? [];
     }
 
     public function accepts(RelationshipUpdate $update): bool

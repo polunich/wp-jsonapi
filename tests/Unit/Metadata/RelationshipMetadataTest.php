@@ -81,6 +81,7 @@ final class RelationshipMetadataTest extends TestCase
                 ['deprecated', 'bool'],
                 ['queryParameters', 'array'],
                 ['securitySchemes', 'array'],
+                ['errorResponses', 'array'],
             ],
             array_map(
                 static function (ReflectionParameter $parameter): array {
@@ -785,6 +786,39 @@ final class RelationshipMetadataTest extends TestCase
             '',
             false,
         );
+    }
+
+    public function testErrorResponsesOfReturnsTheResponsesOfOneKind(): void
+    {
+        $tags = Samples::toMany('tags', 'tags', errorResponses: [
+            OperationKind::FetchRelated->value => [410 => 'the tags left the store'],
+        ]);
+
+        self::assertSame([410 => 'the tags left the store'], $tags->errorResponsesOf(OperationKind::FetchRelated));
+        self::assertSame([], $tags->errorResponsesOf(OperationKind::FetchRelationship));
+    }
+
+    public function testRefusesAnErrorResponseForAKindOfTheResourceRoutes(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('relationship "tags" declares error responses for fetch_resource, which is no'
+            . ' route of its own: the routes of the resources take the error responses their type declares with its'
+            . ' own errorResponse()');
+
+        Samples::toMany('tags', 'tags', errorResponses: [
+            OperationKind::FetchResource->value => [410 => 'the pet left the store'],
+        ]);
+    }
+
+    public function testRefusesAnErrorResponseForAWriteTheRelationshipDoesNotDeclare(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('relationship "tags" declares error responses for add_to_relationship, which it'
+            . ' does not enable');
+
+        Samples::toMany('tags', 'tags', errorResponses: [
+            OperationKind::AddToRelationship->value => [423 => 'the tags are frozen'],
+        ]);
     }
 
     public function testRefusesAQueryParameterForAKindOfTheResourceRoutes(): void

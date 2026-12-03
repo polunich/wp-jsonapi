@@ -24,6 +24,7 @@ namespace Polunich\WpJsonApi\Metadata;
 
 use InvalidArgumentException;
 use LogicException;
+use Polunich\WpJsonApi\Http\MediaType;
 use Polunich\WpJsonApi\Http\ServerRequest;
 use Polunich\WpJsonApi\Routing\PathTemplate;
 use Polunich\WpJsonApi\Routing\RouteKind;
@@ -49,6 +50,26 @@ abstract readonly class GeneratedRoute extends Route
         array $methods,
     ) {
         parent::__construct($template, $methods);
+    }
+
+    /**
+     * an atomic route applies the atomic extension even to an `Accept` without it,
+     * as `ext` in `Accept` can only require an extension
+     */
+    final public function extensions(): array
+    {
+        return $this->routeKind === RouteKind::Atomic ? [MediaType::ATOMIC_EXTENSION] : [];
+    }
+
+    /**
+     * a read or a delete reads no content,
+     * yet leaves JSON:API content unread rather than refusing it
+     *
+     * @return non-empty-list<MediaType>
+     */
+    final public function readableMediaTypes(): array
+    {
+        return [MediaType::jsonApi($this->extensions())];
     }
 
     /**

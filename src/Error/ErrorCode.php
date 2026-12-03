@@ -23,6 +23,7 @@ declare(strict_types=1);
 namespace Polunich\WpJsonApi\Error;
 
 use InvalidArgumentException;
+use Polunich\WpJsonApi\Http\StatusCode;
 
 /**
  * the machine codes the library writes into the `code` member of an error object.
@@ -307,8 +308,8 @@ enum ErrorCode: string
             $status === 415 => self::UnsupportedMediaType,
             $status === 422 => self::UnprocessableContent,
             $status === 428 => self::PreconditionRequired,
-            $status >= 400 && $status <= 499 => self::BadRequest,
-            $status >= 500 && $status <= 599 => self::InternalError,
+            StatusCode::isClientError($status) => self::BadRequest,
+            StatusCode::isServerError($status) => self::InternalError,
             default => throw new InvalidArgumentException(
                 'a generic error code is looked up for a 4xx or 5xx status code, got ' . $status,
             ),

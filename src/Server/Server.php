@@ -63,6 +63,7 @@ use Polunich\WpJsonApi\Execution\StoreGateway;
 use Polunich\WpJsonApi\Http\MediaType;
 use Polunich\WpJsonApi\Http\Response;
 use Polunich\WpJsonApi\Http\ServerRequest;
+use Polunich\WpJsonApi\Http\StatusCode;
 use Polunich\WpJsonApi\Localization\AcceptLanguageParser;
 use Polunich\WpJsonApi\Localization\ContentLanguage;
 use Polunich\WpJsonApi\Metadata\ApiMetadata;
@@ -399,21 +400,21 @@ final readonly class Server
     /**
      * an error the platform wrote for a request on the namespace of the API,
      * rewritten as a JSON:API error document.
+     * no throwable is involved, so nothing is mapped or logged.
      *
-     * no throwable is involved, so nothing is mapped or logged; the 401 rule still applies
+     * the route fills the fields the status calls for:
+     * a 405 lists the methods of its path in `Allow`, a 415 the media types it reads in `Accept`,
+     * and a 401 challenges its schemes where it responds to the method, else those of the API
      *
      * @param int           $status  400 or above; one above 599 becomes 500
      * @param string        $code    kept as the error code;
      *                               the empty one takes the generic code of the status
      * @param string        $message becomes the detail; the empty one writes none
-     * @param ServerRequest $request the challenge provider reads it
-     * @param ?Route        $route   any route on the path the request addressed;
-     *                               its path gives a 405 its `Allow`.
-     *                               a 401 challenges the schemes of the route
-     *                               where it responds to the method, else those of the API,
-     *                               so an adapter prefers the route of the method.
-     *                               null writes an empty `Allow`, which claims no method,
-     *                               so an adapter passes one wherever its patterns matched
+     * @param ServerRequest $request
+     * @param ?Route        $route   the route that responds to the method of the request,
+     *                               else any route on its path;
+     *                               null only for a request on no route:
+     *                               a 405 then writes an empty `Allow`, which claims no method
      *
      * @throws InvalidArgumentException when the status is below 400, which is no error
      */
@@ -424,7 +425,7 @@ final readonly class Server
         ServerRequest $request,
         ?Route $route = null,
     ): Response {
-        if ($status < 400) {
+        if (StatusCode::classOf($status) < StatusCode::CLIENT_ERROR_CLASS) {
             throw new InvalidArgumentException(sprintf(
                 'a foreign response is converted where it is an error, which is the status 400 and above,'
                 . ' got %d',
@@ -434,7 +435,7 @@ final readonly class Server
 
         // RFC 9110 section 15 calls a status above 599 invalid, to be processed as a 5xx,
         // and `Error\JsonApiException` refuses it
-        if ($status > 599) {
+        if (StatusCode::classOf($status) > StatusCode::SERVER_ERROR_CLASS) {
             $status = 500;
         }
 
@@ -471,7 +472,7 @@ final readonly class Server
     {
         $error = $this->mappers->map($failure);
 
-        if ($error->status() >= 500) {
+        if (StatusCode::isServerError($error->status())) {
             // `error` is the PSR-3 level for runtime errors that need no immediate action.
             // the message is the mapped exception's, which is written for logs,
             // and PSR-3 wants the throwable itself under the `exception` key
@@ -482,9 +483,8 @@ final readonly class Server
     }
 
     /**
-     * the error response where nothing was negotiated, in the media type of the route:
-     * an error of an atomic route carries the atomic extension,
-     * like the errors the library raises there itself
+     * the error response where nothing was negotiated:
+     * the document carries the extensions the route applies, like every negotiated one there
      *
      * @throws Throwable what the error rendering raised
      */
@@ -495,37 +495,10 @@ final readonly class Server
             $request,
             $route === null
                 ? null
-                : MediaType::jsonApi(self::extensionsOn($route)),
-            null,
-            $error->status() === 405 ? $this->api->routes->allowedMethods($route) : [],
-            $error->status() === 415 && $route !== null ? self::readableOn($route) : [],
+                : MediaType::jsonApi($route->extensions()),
+            $this->api->routes->allowedMethods($route),
+            $route?->readableMediaTypes() ?? [],
         );
-    }
-
-    /**
-     * the media types of the content a route reads, which a 415 lists in `Accept`
-     *
-     * @return list<MediaType>
-     */
-    private static function readableOn(Route $route): array
-    {
-        if ($route instanceof EndpointRoute) {
-            return $route->endpoint->readableMediaTypes();
-        }
-
-        return Negotiator::readableOn($route->routeKind);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private static function extensionsOn(Route $route): array
-    {
-        if ($route instanceof EndpointRoute) {
-            return [];
-        }
-
-        return Negotiator::extensionsOf($route->routeKind);
     }
 
     /**
@@ -553,10 +526,9 @@ final readonly class Server
             $error,
             $request,
             $contentType,
+            $this->api->routes->allowedMethods($route),
+            $route->readableMediaTypes(),
             $position,
-            // the library raises no 405, but project code may throw one or map to one
-            $error->status() === 405 ? $this->api->routes->allowedMethods($route) : [],
-            $error->status() === 415 ? self::readableOn($route) : [],
         );
     }
 }

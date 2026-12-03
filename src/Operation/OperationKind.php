@@ -138,6 +138,43 @@ enum OperationKind: string
     }
 
     /**
+     * whether the preconditions of the kind may compare the entity tag of the record it loads:
+     * the resource and the relationship route select the representation of that one record.
+     * the collection route selects several resources, for a create as well,
+     * the related route the related resources rather than the loaded parent,
+     * and an atomic route no representation at all
+     *
+     * @internal
+     */
+    public function mayCompareEntityTag(): bool
+    {
+        return match ($this->route()) {
+            RouteKind::Resource, RouteKind::Relationship => true,
+            RouteKind::Collection, RouteKind::Related, RouteKind::Atomic => false,
+        };
+    }
+
+    /**
+     * whether the 200 or 201 of the kind may carry the entity tag of the one record it represents.
+     * a relationship write responds with what the relationship route reads back,
+     * so it follows that route.
+     * a collection represents several resources, the related route the related resources
+     * rather than the parent, and a delete responds with no content
+     *
+     * @internal
+     */
+    public function mayCarryEntityTag(): bool
+    {
+        return match ($this) {
+            self::FetchResource, self::CreateResource, self::UpdateResource, self::FetchRelationship => true,
+            self::ReplaceRelationship,
+            self::AddToRelationship,
+            self::RemoveFromRelationship => self::FetchRelationship->mayCarryEntityTag(),
+            self::FetchCollection, self::FetchRelated, self::DeleteResource => false,
+        };
+    }
+
+    /**
      * @internal
      */
     public function route(): RouteKind

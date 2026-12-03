@@ -69,6 +69,15 @@ final class EndpointMetadataTest extends TestCase
         Samples::endpoint(securitySchemes: [SecurityScheme::restNonce(), SecurityScheme::restNonce()]);
     }
 
+    public function testAnErrorResponseIsCheckedAsTheEndpointsOwn(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('the endpoint "adoptPet" declares an error response of 302, and an error response'
+            . ' has a 4xx or 5xx status');
+
+        Samples::endpoint(errorResponses: [302 => 'the pet moved to another store']);
+    }
+
     public function testAGetEndpointRespondsToHeadAndIsSafe(): void
     {
         $read = Samples::endpoint('petStats', 'GET', '/pets/{id}/stats');
@@ -110,11 +119,29 @@ final class EndpointMetadataTest extends TestCase
         yield 'a read of its precondition record' => ['GET', 'id', false, false];
     }
 
+    public function testThePreconditionTypeIsTheTypeThePreconditionRecordIsBoundTo(): void
+    {
+        $bindings = ['id' => 'pets', 'owner' => 'customers'];
+
+        self::assertSame(
+            'customers',
+            Samples::endpoint(
+                'adoptPet',
+                'POST',
+                '/pets/{id}/{owner}',
+                bindings: $bindings,
+                preconditionParameter: 'owner',
+            )->preconditionType(),
+        );
+        self::assertNull(Samples::endpoint('adoptPet', 'POST', '/pets/{id}/{owner}', bindings: $bindings)
+            ->preconditionType());
+    }
+
     #[DataProvider('taggedResponses')]
-    public function testAResponseCarriesTheEntityTagOfThePreconditionRecordOrOfACreatedResourceButNeverToPut(
+    public function testAResponseMayCarryTheEntityTagOfThePreconditionRecordOrOfACreatedResourceButNeverToPut(
         string $method,
         ResponseMetadata $response,
-        bool $tagged,
+        bool $mayCarryTag,
     ): void {
         $endpoint = Samples::endpoint(
             'savePet',
@@ -125,7 +152,7 @@ final class EndpointMetadataTest extends TestCase
             preconditionParameter: 'id',
         );
 
-        self::assertSame($tagged, $endpoint->carriesEntityTag($response));
+        self::assertSame($mayCarryTag, $endpoint->mayCarryEntityTag($response));
     }
 
     /**
@@ -505,10 +532,65 @@ final class EndpointMetadataTest extends TestCase
             ['application/vnd.api+json', 'application/json', 'multipart/form-data'],
             self::rendered($endpoint->readableMediaTypes()),
         );
-        self::assertSame($json, $endpoint->mediaBody(self::mediaType('application/json; charset=utf-8')));
-        self::assertSame($form, $endpoint->mediaBody(self::mediaType('multipart/form-data; boundary=x')));
-        self::assertNull($endpoint->mediaBody(self::mediaType('text/plain')));
         self::assertSame([], Samples::endpoint()->readableMediaTypes());
+    }
+
+    public function testEachReadableMediaTypeIsReadByTheBodyDeclaredForIt(): void
+    {
+        $document = new BodyMetadata(BodyShapeKind::Record, 'pets', 'id', null);
+        $json = new MediaBodyMetadata(self::mediaType('application/json'), MediaBodyShapeKind::Json, new StringCodec());
+        $form = new MediaBodyMetadata(self::mediaType('multipart/form-data'), MediaBodyShapeKind::Form);
+        $endpoint = Samples::endpoint(body: $document, mediaBodies: [$json, $form]);
+
+        self::assertSame(
+            [$document, $json, $form],
+            array_map($endpoint->bodyOf(...), $endpoint->readableMediaTypes()),
+        );
+        self::assertSame($document, $endpoint->bodyOf(self::mediaType('application/vnd.api+json; profile="x"')));
+        self::assertSame($json, $endpoint->bodyOf(self::mediaType('application/json; charset=utf-8')));
+        self::assertSame($form, $endpoint->bodyOf(self::mediaType('multipart/form-data; boundary=x')));
+        self::assertNull($endpoint->bodyOf(self::mediaType('text/plain')));
+    }
+
+    public function testBodiesOfOneTypeWhoseParametersDisagreeAreEachReadByTheirOwn(): void
+    {
+        $headed = new MediaBodyMetadata(self::mediaType('text/csv; header=present'), MediaBodyShapeKind::Bytes);
+        $headless = new MediaBodyMetadata(self::mediaType('text/csv; header=absent'), MediaBodyShapeKind::Bytes);
+        $endpoint = Samples::endpoint(mediaBodies: [$headed, $headless]);
+
+        self::assertSame($headed, $endpoint->bodyOf(self::mediaType('text/csv; header=present; charset=utf-8')));
+        self::assertSame($headless, $endpoint->bodyOf(self::mediaType('text/csv; header=absent; charset=utf-8')));
+        self::assertNull($endpoint->bodyOf(self::mediaType('text/csv')));
+    }
+
+    public function testJsonApiContentIsReadByNoMediaBody(): void
+    {
+        $json = new MediaBodyMetadata(self::mediaType('application/json'), MediaBodyShapeKind::Json, new StringCodec());
+        $endpoint = Samples::endpoint(mediaBodies: [$json]);
+
+        self::assertNull($endpoint->bodyOf(self::mediaType('application/vnd.api+json')));
+    }
+
+    public function testARequestWithoutContentIsReadByTheFirstReadableBody(): void
+    {
+        $document = new BodyMetadata(BodyShapeKind::Record, 'pets', 'id', null);
+        $json = new MediaBodyMetadata(self::mediaType('application/json'), MediaBodyShapeKind::Json, new StringCodec());
+        $form = new MediaBodyMetadata(self::mediaType('multipart/form-data'), MediaBodyShapeKind::Form);
+
+        self::assertSame(
+            $document,
+            Samples::endpoint(body: $document, mediaBodies: [$json, $form])->bodyOfEmptyContent(),
+        );
+        self::assertSame($form, Samples::endpoint(mediaBodies: [$form, $json])->bodyOfEmptyContent());
+        self::assertNull(Samples::endpoint()->bodyOfEmptyContent());
+    }
+
+    public function testAnEndpointAppliesNoExtension(): void
+    {
+        $endpoint = Samples::endpoint(body: new BodyMetadata(BodyShapeKind::Record, 'pets', 'id', null));
+
+        self::assertSame([], $endpoint->extensions());
+        self::assertSame(['application/vnd.api+json'], self::rendered($endpoint->readableMediaTypes()));
     }
 
     public function testAnEndpointOfMediaResponsesAloneResponds(): void
@@ -564,6 +646,8 @@ final class EndpointMetadataTest extends TestCase
             new StringCodec(),
         );
         $multipart = new MediaBodyMetadata(self::mediaType('multipart/form-data'), MediaBodyShapeKind::Form);
+        $encodedCsv = new MediaBodyMetadata(self::mediaType('text/csv; charset=utf-8'), MediaBodyShapeKind::Bytes);
+        $headedCsv = new MediaBodyMetadata(self::mediaType('text/csv; header=present'), MediaBodyShapeKind::Bytes);
 
         yield 'a media type twice' => [
             'POST',
@@ -600,8 +684,16 @@ final class EndpointMetadataTest extends TestCase
             [],
             0,
             [$json, $charset],
-            'the endpoint "adoptPet" reads "application/json" and "application/json;charset=utf-8", and a request'
-            . ' of one of them would name both',
+            'the endpoint "adoptPet" reads "application/json" and "application/json;charset=utf-8", and both would'
+            . ' read content whose media type carries the parameters of each',
+        ];
+        yield 'two bodies of parameters one content type carries together' => [
+            'POST',
+            [],
+            0,
+            [$encodedCsv, $headedCsv],
+            'the endpoint "adoptPet" reads "text/csv;charset=utf-8" and "text/csv;header=present", and both would read'
+            . ' content whose media type carries the parameters of each',
         ];
     }
 

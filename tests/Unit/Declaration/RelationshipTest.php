@@ -196,6 +196,66 @@ final class RelationshipTest extends TestCase
      * @param Closure(): Relationship $make
      */
     #[DataProvider('builders')]
+    public function testErrorResponsesAreCarriedPerKind(Closure $make): void
+    {
+        $relationship = $make()
+            ->replaceable()
+            ->errorResponse(OperationKind::FetchRelated, 410, 'the related resources left the store')
+            ->errorResponse(OperationKind::ReplaceRelationship, 423, 'the linkage is frozen')
+            ->build();
+
+        self::assertSame(
+            [410 => 'the related resources left the store'],
+            $relationship->errorResponsesOf(OperationKind::FetchRelated),
+        );
+        self::assertSame(
+            [423 => 'the linkage is frozen'],
+            $relationship->errorResponsesOf(OperationKind::ReplaceRelationship),
+        );
+        self::assertSame([], $relationship->errorResponsesOf(OperationKind::FetchRelationship));
+    }
+
+    #[DataProvider('kindsOfTheResourceRoutes')]
+    public function testRefusesAnErrorResponseForAKindOfTheResourceRoutes(OperationKind $kind): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(sprintf(
+            'relationship "owner" declares an error response for %s, which addresses no relationship: a type'
+            . ' declares the error responses of its resource routes with its own errorResponse()',
+            $kind->value,
+        ));
+
+        ToOne::make('owner', 'customers')->errorResponse($kind, 410, 'the owner left the store');
+    }
+
+    public function testRefusesAnErrorResponseOfOneStatusWrittenTwiceForAKind(): void
+    {
+        $relationship = ToMany::make('tags', 'tags')
+            ->errorResponse(OperationKind::FetchRelated, 410, 'the tags left the store');
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('relationship "tags" declares an error response of 410 for fetch_related twice,'
+            . ' and each part of a declaration is written once');
+
+        $relationship->errorResponse(OperationKind::FetchRelated, 410, 'the tags were retired');
+    }
+
+    public function testRefusesAnErrorResponseForAWriteTheRelationshipDoesNotDeclare(): void
+    {
+        $relationship = ToMany::make('tags', 'tags')
+            ->errorResponse(OperationKind::AddToRelationship, 423, 'the tags are frozen');
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('relationship "tags" declares error responses for add_to_relationship, which it'
+            . ' does not enable');
+
+        $relationship->build();
+    }
+
+    /**
+     * @param Closure(): Relationship $make
+     */
+    #[DataProvider('builders')]
     public function testCarriesWhatTheDeclarationStates(Closure $make): void
     {
         $relationship = $make()

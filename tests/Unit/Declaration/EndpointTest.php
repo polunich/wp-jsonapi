@@ -534,6 +534,31 @@ final class EndpointTest extends TestCase
         self::assertNull($inherited->securitySchemes);
     }
 
+    public function testTheErrorResponsesReachTheMetadataInDeclarationOrder(): void
+    {
+        $declared = self::minimal('GET', '/stats')
+            ->errorResponse(503, 'the store is down')
+            ->errorResponse(429, 'too many readings of the stats')
+            ->build(self::registry());
+
+        self::assertSame(
+            [503 => 'the store is down', 429 => 'too many readings of the stats'],
+            $declared->errorResponses,
+        );
+        self::assertSame([], self::minimal('GET', '/stats')->build(self::registry())->errorResponses);
+    }
+
+    public function testAnErrorResponseOfOneStatusIsWrittenOnce(): void
+    {
+        $endpoint = self::minimal('GET', '/stats')->errorResponse(503, 'the store is down');
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('the endpoint "stats" declares an error response of 503 twice, and each part of a'
+            . ' declaration is written once');
+
+        $endpoint->errorResponse(503, 'the stats are being counted');
+    }
+
     public function testAPageCarriesItsDefaultSortAndPageSizesToTheMetadata(): void
     {
         $endpoint = self::endpoint('GET', '/pets/search')

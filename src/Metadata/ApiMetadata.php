@@ -89,6 +89,8 @@ final readonly class ApiMetadata
      *                                                             whether a custom query parameter
      *                                                             needs a character outside a-z,
      *                                                             as JSON:API asks
+     * @param array<int, string>              $errorResponses      status => description,
+     *                                                             for every operation
      *
      * @throws InvalidArgumentException when the name, the version or the namespace is empty;
      *                                  the namespace starts or ends with a slash;
@@ -111,8 +113,9 @@ final readonly class ApiMetadata
      *                                  to the fetch of its resources;
      *                                  a resource loader is read and not bound,
      *                                  or bound and never read;
-     *                                  or a default sort is never read,
-     *                                  or names a path the type of its page cannot sort by
+     *                                  a default sort is never read,
+     *                                  or names a path the type of its page cannot sort by;
+     *                                  or an error response is refused by `DeclaredErrorResponses`
      */
     public function __construct(
         public string $name,
@@ -127,6 +130,7 @@ final readonly class ApiMetadata
         public LanguageSources $languageSources,
         public NamingPolicy $naming,
         public bool $strictQueryParameterNames,
+        public array $errorResponses = [],
     ) {
         if ($name === '') {
             throw new InvalidArgumentException('the name of an API is info.title of its contract, which is never'
@@ -154,6 +158,8 @@ final readonly class ApiMetadata
         }
 
         $this->restNamespace = $restNamespace;
+
+        DeclaredErrorResponses::check($errorResponses, sprintf('the API "%s"', Printable::of($name)));
 
         $this->componentSecuritySchemes = $this->componentSchemes();
         $this->checkOperatorTable();

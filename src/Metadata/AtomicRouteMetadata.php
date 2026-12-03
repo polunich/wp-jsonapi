@@ -47,12 +47,14 @@ final readonly class AtomicRouteMetadata
     /**
      * @param list<string>          $types
      * @param ?list<SecurityScheme> $securitySchemes in place of the API's, null for those
+     * @param array<int, string>    $errorResponses  status => description
      *
      * @throws InvalidArgumentException when the name breaks the rule of `OperationName`,
      *                                  the path holds a parameter,
      *                                  the types are empty or name a type twice,
      *                                  a security scheme is named twice,
-     *                                  or the tag or the description is empty
+     *                                  the tag or the description is empty,
+     *                                  or an error response is refused by `DeclaredErrorResponses`
      */
     public function __construct(
         public string $name,
@@ -61,6 +63,7 @@ final readonly class AtomicRouteMetadata
         public ?string $tag,
         public ?string $description,
         public ?array $securitySchemes = null,
+        public array $errorResponses = [],
     ) {
         OperationName::check($name, 'an atomic route');
 
@@ -93,6 +96,7 @@ final readonly class AtomicRouteMetadata
         SecuritySchemes::checkDistinct($securitySchemes ?? [], sprintf('the atomic route "%s"', $name));
         DeclaredText::check($tag, sprintf('the atomic route "%s"', $name), 'tag');
         DeclaredText::check($description, sprintf('the atomic route "%s"', $name), 'description');
+        DeclaredErrorResponses::check($errorResponses, sprintf('the atomic route "%s"', $name));
 
         $this->types = $types;
     }

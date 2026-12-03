@@ -24,6 +24,7 @@ namespace Polunich\WpJsonApi\Tests\Integration\WordPress;
 
 use Override;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use Polunich\WpJsonApi\Tests\Fixtures\Api\PetReservedMapper;
 use Polunich\WpJsonApi\Tests\Fixtures\Plugin\FixturePlugin;
 use Polunich\WpJsonApi\Tests\Integration\RestClient;
 use Polunich\WpJsonApi\Tests\Integration\WordPressTestCase;
@@ -117,6 +118,21 @@ final class WriteRoutesTest extends WordPressTestCase
         self::assertNull($response->header('Content-Type'));
         self::assertNull(FixturePlugin::store()->find('orders', self::ORDER . '2'));
         self::assertSame(404, self::send('GET', '/shop/orders/' . self::ORDER . '2')->status);
+    }
+
+    /**
+     * the contract lists 423 by the declaration of the type alone,
+     * so losing it fails here once the contract is built again
+     */
+    public function testAStatusOnlyTheDeclarationListsMatchesTheContract(): void
+    {
+        FixturePlugin::store()->reserve('3');
+
+        $response = self::send('DELETE', '/pets/3');
+
+        self::assertSame(PetReservedMapper::STATUS, $response->status, $response->body);
+        self::assertSame(PetReservedMapper::CODE, $response->member('errors', 0, 'code'));
+        self::assertMatchesContract($response, '/pets/3', 'DELETE');
     }
 
     public function testAnAdditionARemovalAndAReplacementOfARelationshipRespondWithTheirLinkage(): void

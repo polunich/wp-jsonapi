@@ -76,12 +76,16 @@ final class OperationKindTest extends TestCase
         bool $existing,
         bool $content,
         bool $conditional,
+        bool $mayCompareTag,
+        bool $mayCarryTag,
     ): void {
         self::assertSame($fetch, $kind->isFetch());
         self::assertSame($relationship, $kind->targetsRelationship());
         self::assertSame($existing, $kind->actsOnExistingResource());
         self::assertSame($content, $kind->carriesContent());
         self::assertSame($conditional, $kind->isConditionalWrite());
+        self::assertSame($mayCompareTag, $kind->mayCompareEntityTag());
+        self::assertSame($mayCarryTag, $kind->mayCarryEntityTag());
     }
 
     /**
@@ -99,22 +103,31 @@ final class OperationKindTest extends TestCase
 
     /**
      * each case with its `isFetch()`, `targetsRelationship()`, `actsOnExistingResource()`,
-     * `carriesContent()` and `isConditionalWrite()`
+     * `carriesContent()`, `isConditionalWrite()`, `mayCompareEntityTag()` and `mayCarryEntityTag()`
      *
-     * @return Generator<string, array{OperationKind, bool, bool, bool, bool, bool}>
+     * @return Generator<string, array{OperationKind, bool, bool, bool, bool, bool, bool, bool}>
      */
     public static function kinds(): Generator
     {
-        yield 'fetch collection' => [OperationKind::FetchCollection, true, false, false, false, false];
-        yield 'fetch resource' => [OperationKind::FetchResource, true, false, true, false, false];
-        yield 'fetch related' => [OperationKind::FetchRelated, true, true, true, false, false];
-        yield 'fetch relationship' => [OperationKind::FetchRelationship, true, true, true, false, false];
-        yield 'create resource' => [OperationKind::CreateResource, false, false, false, true, false];
-        yield 'update resource' => [OperationKind::UpdateResource, false, false, true, true, true];
-        yield 'delete resource' => [OperationKind::DeleteResource, false, false, true, false, true];
-        yield 'replace relationship' => [OperationKind::ReplaceRelationship, false, true, true, true, true];
-        yield 'add to relationship' => [OperationKind::AddToRelationship, false, true, true, true, true];
-        yield 'remove from relationship' => [OperationKind::RemoveFromRelationship, false, true, true, true, true];
+        yield 'fetch collection' => [OperationKind::FetchCollection, true, false, false, false, false, false, false];
+        yield 'fetch resource' => [OperationKind::FetchResource, true, false, true, false, false, true, true];
+        yield 'fetch related' => [OperationKind::FetchRelated, true, true, true, false, false, false, false];
+        yield 'fetch relationship' => [OperationKind::FetchRelationship, true, true, true, false, false, true, true];
+        yield 'create resource' => [OperationKind::CreateResource, false, false, false, true, false, false, true];
+        yield 'update resource' => [OperationKind::UpdateResource, false, false, true, true, true, true, true];
+        yield 'delete resource' => [OperationKind::DeleteResource, false, false, true, false, true, true, false];
+        yield 'replace relationship' => [OperationKind::ReplaceRelationship, false, true, true, true, true, true, true];
+        yield 'add to relationship' => [OperationKind::AddToRelationship, false, true, true, true, true, true, true];
+        yield 'remove from relationship' => [
+            OperationKind::RemoveFromRelationship,
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+        ];
     }
 
     /**

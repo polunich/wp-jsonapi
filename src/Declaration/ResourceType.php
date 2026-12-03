@@ -53,7 +53,8 @@ use Polunich\WpJsonApi\Text\Printable;
  * an immutable builder would lose that call without a word.
  *
  * each part is declared once, and declaring it again throws `InvalidArgumentException`;
- * a part given per kind, capability or name, such as a permission, is declared once for each.
+ * a part given per kind, capability, name or status, such as a permission,
+ * is declared once for each.
  *
  * `attribute()` and `relationship()` build their argument at once,
  * so a later change to that builder does not reach the resource,
@@ -132,6 +133,11 @@ final class ResourceType
      * @var array<value-of<OperationKind>, list<SecurityScheme>>
      */
     private array $securitySchemes = [];
+
+    /**
+     * @var array<value-of<OperationKind>, array<int, string>> status => description per kind
+     */
+    private array $errorResponses = [];
 
     private function __construct(private string $type) {}
 
@@ -501,6 +507,44 @@ final class ResourceType
     }
 
     /**
+     * an error response of the route of `$kind`, under the rules of `Endpoint::errorResponse()`,
+     * for a status the permission of the kind or a store of the type throws.
+     * one of a write stands on every atomic route that takes the type as well, led by the write,
+     * as an atomic operation runs the same permission and store.
+     * a status a store throws for another route, to load an include or to read a write back,
+     * stands only where that route or the API declares it.
+     * `build()` refuses it where the type does not enable that route
+     *
+     * @param int    $status      4xx or 5xx, which `build()` checks
+     * @param string $description what the status means for this kind of operation; never empty
+     *
+     * @throws InvalidArgumentException when the kind addresses a relationship,
+     *                                  or an error response of one status is written twice for it
+     */
+    public function errorResponse(OperationKind $kind, int $status, string $description): self
+    {
+        if ($kind->targetsRelationship()) {
+            throw new InvalidArgumentException(sprintf(
+                '%s declares an error response for %s, which addresses a relationship: a relationship declares the'
+                . ' error responses of its routes with its own errorResponse()',
+                $this->declaration(),
+                $kind->value,
+            ));
+        }
+
+        if (array_key_exists($status, $this->errorResponses[$kind->value] ?? [])) {
+            throw WrittenTwice::refusal(
+                $this->declaration(),
+                sprintf('an error response of %d for %s', $status, $kind->value),
+            );
+        }
+
+        $this->errorResponses[$kind->value][$status] = $description;
+
+        return $this;
+    }
+
+    /**
      * lets a write of that kind get 202: its implementation returns `Store\Accepted`,
      * and the response carries a status monitor of `$monitorType` as primary data,
      * with `Content-Location` set to the monitor's self link.
@@ -675,6 +719,7 @@ final class ResourceType
             $this->queryParameters,
             $this->securitySchemes,
             $this->path === null ? null : $this->pathSegments($this->path),
+            $this->errorResponses,
         );
     }
 

@@ -229,6 +229,22 @@
                         }
                     },
                     {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 304",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
                         "$ref": "#/components/parameters/uiLocale.query"
                     },
                     {
@@ -251,6 +267,14 @@
                                 "schema": {
                                     "$ref": "#/components/schemas/pets.collection"
                                 }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "the If-None-Match field of the request is \"*\", which any current representation matches, so the response carries no content [primary: RFC 9110 13.1.2, 15.4.5]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
                             }
                         }
                     },
@@ -317,8 +341,56 @@
                             }
                         }
                     },
+                    "412": {
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            },
+                            "Accept": {
+                                "$ref": "#/components/headers/Accept"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -420,6 +492,22 @@
                                     "customer"
                                 ]
                             }
+                        }
+                    },
+                    {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a write whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a write whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
                         }
                     },
                     {
@@ -558,8 +646,23 @@
                             }
                         }
                     },
+                    "412": {
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one, or the If-None-Match field is \"*\" or lists the current entity tag [primary: RFC 9110 13.1.1, 13.1.2]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "415": {
-                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile [spec, Content Negotiation]",
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -593,6 +696,21 @@
                     },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -709,9 +827,17 @@
                         }
                     },
                     {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "the entity tag the reading is conditional on, or \"*\" for any current representation; a reading whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
                         "name": "If-None-Match",
                         "in": "header",
-                        "description": "the entity tags the client already holds, or \"*\" for any current representation; a reading whose condition does not hold gets 304",
+                        "description": "the entity tags the client already holds, or \"*\" for any current representation; a reading whose condition does not hold gets 304. where a response carries no ETag, its representation matches \"*\" alone",
                         "schema": {
                             "type": "string"
                         }
@@ -746,13 +872,13 @@
                         }
                     },
                     "304": {
-                        "description": "no entity tag the request carries in If-None-Match names another representation than the current one, so the response carries no content [primary: RFC 9110 13.1.2, 15.4.5]",
+                        "description": "the If-None-Match field of the request is \"*\", or an entity tag it lists matches the current one by the weak comparison, so the response carries no content [primary: RFC 9110 13.1.2, 15.4.5]",
                         "headers": {
-                            "ETag": {
-                                "$ref": "#/components/headers/ETag"
-                            },
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
+                            },
+                            "ETag": {
+                                "$ref": "#/components/headers/ETag"
                             }
                         }
                     },
@@ -834,8 +960,56 @@
                             }
                         }
                     },
+                    "412": {
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            },
+                            "Accept": {
+                                "$ref": "#/components/headers/Accept"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -934,7 +1108,15 @@
                     {
                         "name": "If-Match",
                         "in": "header",
-                        "description": "the entity tag the write is conditional on, or \"*\" for any current representation; a write whose condition does not hold gets 412",
+                        "description": "the entity tag the write is conditional on, or \"*\" for any current representation; a write whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "the entity tags none of which may be current for the write to run, or \"*\" for any current representation; a write whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
                         "schema": {
                             "type": "string"
                         }
@@ -1073,7 +1255,7 @@
                         }
                     },
                     "412": {
-                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one, or the If-None-Match field is \"*\" or lists the current entity tag [primary: RFC 9110 13.1.1, 13.1.2]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -1088,7 +1270,7 @@
                         }
                     },
                     "415": {
-                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile [spec, Content Negotiation]",
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -1134,6 +1316,21 @@
                                 }
                             }
                         }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
                     }
                 }
             },
@@ -1148,7 +1345,15 @@
                     {
                         "name": "If-Match",
                         "in": "header",
-                        "description": "the entity tag the write is conditional on, or \"*\" for any current representation; a write whose condition does not hold gets 412",
+                        "description": "the entity tag the write is conditional on, or \"*\" for any current representation; a write whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "the entity tags none of which may be current for the write to run, or \"*\" for any current representation; a write whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
                         "schema": {
                             "type": "string"
                         }
@@ -1162,7 +1367,12 @@
                 ],
                 "responses": {
                     "204": {
-                        "description": "the resource of type \"pets\" is deleted and the response carries no content"
+                        "description": "the resource of type \"pets\" is deleted and the response carries no content",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        }
                     },
                     "400": {
                         "description": "the request names a query parameter the route does not process, lacks one it requires, the query parameter uiLocale that decides its language holds no basic language range, or carries a value or a document it cannot read",
@@ -1258,7 +1468,40 @@
                         }
                     },
                     "412": {
-                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one, or the If-None-Match field is \"*\" or lists the current entity tag [primary: RFC 9110 13.1.1, 13.1.2]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            },
+                            "Accept": {
+                                "$ref": "#/components/headers/Accept"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "423": {
+                        "description": "the pet is reserved by an adoption under way",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -1274,6 +1517,21 @@
                     },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -1344,9 +1602,17 @@
                         }
                     },
                     {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "the entity tag the reading is conditional on, or \"*\" for any current representation; a reading whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
                         "name": "If-None-Match",
                         "in": "header",
-                        "description": "the entity tags the client already holds, or \"*\" for any current representation; a reading whose condition does not hold gets 304",
+                        "description": "the entity tags the client already holds, or \"*\" for any current representation; a reading whose condition does not hold gets 304. where a response carries no ETag, its representation matches \"*\" alone",
                         "schema": {
                             "type": "string"
                         }
@@ -1381,13 +1647,13 @@
                         }
                     },
                     "304": {
-                        "description": "no entity tag the request carries in If-None-Match names another representation than the current one, so the response carries no content [primary: RFC 9110 13.1.2, 15.4.5]",
+                        "description": "the If-None-Match field of the request is \"*\", or an entity tag it lists matches the current one by the weak comparison, so the response carries no content [primary: RFC 9110 13.1.2, 15.4.5]",
                         "headers": {
-                            "ETag": {
-                                "$ref": "#/components/headers/ETag"
-                            },
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
+                            },
+                            "ETag": {
+                                "$ref": "#/components/headers/ETag"
                             }
                         }
                     },
@@ -1469,8 +1735,56 @@
                             }
                         }
                     },
+                    "412": {
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            },
+                            "Accept": {
+                                "$ref": "#/components/headers/Accept"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -1529,7 +1843,15 @@
                     {
                         "name": "If-Match",
                         "in": "header",
-                        "description": "the entity tag the write is conditional on, or \"*\" for any current representation; a write whose condition does not hold gets 412",
+                        "description": "the entity tag the write is conditional on, or \"*\" for any current representation; a write whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "the entity tags none of which may be current for the write to run, or \"*\" for any current representation; a write whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
                         "schema": {
                             "type": "string"
                         }
@@ -1571,6 +1893,14 @@
                                 "schema": {
                                     "$ref": "#/components/schemas/pets.owner.relationship"
                                 }
+                            }
+                        }
+                    },
+                    "204": {
+                        "description": "the write is done, and the resource whose relationship it wrote can no longer be read, so the response carries no content",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
                             }
                         }
                     },
@@ -1668,7 +1998,7 @@
                         }
                     },
                     "412": {
-                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one, or the If-None-Match field is \"*\" or lists the current entity tag [primary: RFC 9110 13.1.1, 13.1.2]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -1683,7 +2013,7 @@
                         }
                     },
                     "415": {
-                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile [spec, Content Negotiation]",
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -1717,6 +2047,21 @@
                     },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -1928,6 +2273,22 @@
                         }
                     },
                     {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 304",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
                         "$ref": "#/components/parameters/uiLocale.query"
                     },
                     {
@@ -1950,6 +2311,14 @@
                                 "schema": {
                                     "$ref": "#/components/schemas/pets.orders.related"
                                 }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "the If-None-Match field of the request is \"*\", which any current representation matches, so the response carries no content [primary: RFC 9110 13.1.2, 15.4.5]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
                             }
                         }
                     },
@@ -2031,8 +2400,56 @@
                             }
                         }
                     },
+                    "412": {
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            },
+                            "Accept": {
+                                "$ref": "#/components/headers/Accept"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -2200,9 +2617,17 @@
                         }
                     },
                     {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "the entity tag the reading is conditional on, or \"*\" for any current representation; a reading whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
                         "name": "If-None-Match",
                         "in": "header",
-                        "description": "the entity tags the client already holds, or \"*\" for any current representation; a reading whose condition does not hold gets 304",
+                        "description": "the entity tags the client already holds, or \"*\" for any current representation; a reading whose condition does not hold gets 304. where a response carries no ETag, its representation matches \"*\" alone",
                         "schema": {
                             "type": "string"
                         }
@@ -2237,13 +2662,13 @@
                         }
                     },
                     "304": {
-                        "description": "no entity tag the request carries in If-None-Match names another representation than the current one, so the response carries no content [primary: RFC 9110 13.1.2, 15.4.5]",
+                        "description": "the If-None-Match field of the request is \"*\", or an entity tag it lists matches the current one by the weak comparison, so the response carries no content [primary: RFC 9110 13.1.2, 15.4.5]",
                         "headers": {
-                            "ETag": {
-                                "$ref": "#/components/headers/ETag"
-                            },
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
+                            },
+                            "ETag": {
+                                "$ref": "#/components/headers/ETag"
                             }
                         }
                     },
@@ -2325,8 +2750,56 @@
                             }
                         }
                     },
+                    "412": {
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            },
+                            "Accept": {
+                                "$ref": "#/components/headers/Accept"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -2404,7 +2877,15 @@
                     {
                         "name": "If-Match",
                         "in": "header",
-                        "description": "the entity tag the write is conditional on, or \"*\" for any current representation; a write whose condition does not hold gets 412",
+                        "description": "the entity tag the write is conditional on, or \"*\" for any current representation; a write whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "the entity tags none of which may be current for the write to run, or \"*\" for any current representation; a write whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
                         "schema": {
                             "type": "string"
                         }
@@ -2446,6 +2927,14 @@
                                 "schema": {
                                     "$ref": "#/components/schemas/pets.orders.relationship"
                                 }
+                            }
+                        }
+                    },
+                    "204": {
+                        "description": "the write is done, and the resource whose relationship it wrote can no longer be read, so the response carries no content",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
                             }
                         }
                     },
@@ -2543,7 +3032,7 @@
                         }
                     },
                     "412": {
-                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one, or the If-None-Match field is \"*\" or lists the current entity tag [primary: RFC 9110 13.1.1, 13.1.2]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -2558,7 +3047,7 @@
                         }
                     },
                     "415": {
-                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile [spec, Content Negotiation]",
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -2592,6 +3081,21 @@
                     },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -2669,7 +3173,15 @@
                     {
                         "name": "If-Match",
                         "in": "header",
-                        "description": "the entity tag the write is conditional on, or \"*\" for any current representation; a write whose condition does not hold gets 412",
+                        "description": "the entity tag the write is conditional on, or \"*\" for any current representation; a write whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "the entity tags none of which may be current for the write to run, or \"*\" for any current representation; a write whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
                         "schema": {
                             "type": "string"
                         }
@@ -2711,6 +3223,14 @@
                                 "schema": {
                                     "$ref": "#/components/schemas/pets.orders.relationship"
                                 }
+                            }
+                        }
+                    },
+                    "204": {
+                        "description": "the write is done, and the resource whose relationship it wrote can no longer be read, so the response carries no content",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
                             }
                         }
                     },
@@ -2793,7 +3313,7 @@
                         }
                     },
                     "409": {
-                        "description": "the request conflicts with the state of the API: a type or an id that does not match the URL, an id that already exists, or a server constraint the write violates",
+                        "description": "the request conflicts with the state of the API: a type or an id that does not match the URL, an id that already exists, or a server constraint the write violates; an order the request adds belongs to another pet",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -2808,7 +3328,7 @@
                         }
                     },
                     "412": {
-                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one, or the If-None-Match field is \"*\" or lists the current entity tag [primary: RFC 9110 13.1.1, 13.1.2]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -2823,7 +3343,7 @@
                         }
                     },
                     "415": {
-                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile [spec, Content Negotiation]",
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -2857,6 +3377,21 @@
                     },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -2934,7 +3469,15 @@
                     {
                         "name": "If-Match",
                         "in": "header",
-                        "description": "the entity tag the write is conditional on, or \"*\" for any current representation; a write whose condition does not hold gets 412",
+                        "description": "the entity tag the write is conditional on, or \"*\" for any current representation; a write whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "the entity tags none of which may be current for the write to run, or \"*\" for any current representation; a write whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
                         "schema": {
                             "type": "string"
                         }
@@ -2976,6 +3519,14 @@
                                 "schema": {
                                     "$ref": "#/components/schemas/pets.orders.relationship"
                                 }
+                            }
+                        }
+                    },
+                    "204": {
+                        "description": "the write is done, and the resource whose relationship it wrote can no longer be read, so the response carries no content",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
                             }
                         }
                     },
@@ -3073,7 +3624,7 @@
                         }
                     },
                     "412": {
-                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one, or the If-None-Match field is \"*\" or lists the current entity tag [primary: RFC 9110 13.1.1, 13.1.2]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -3088,7 +3639,7 @@
                         }
                     },
                     "415": {
-                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile [spec, Content Negotiation]",
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -3122,6 +3673,21 @@
                     },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -3282,6 +3848,22 @@
                         }
                     },
                     {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 304",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
                         "$ref": "#/components/parameters/uiLocale.query"
                     },
                     {
@@ -3304,6 +3886,14 @@
                                 "schema": {
                                     "$ref": "#/components/schemas/customers.collection"
                                 }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "the If-None-Match field of the request is \"*\", which any current representation matches, so the response carries no content [primary: RFC 9110 13.1.2, 15.4.5]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
                             }
                         }
                     },
@@ -3370,8 +3960,56 @@
                             }
                         }
                     },
+                    "412": {
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            },
+                            "Accept": {
+                                "$ref": "#/components/headers/Accept"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -3431,6 +4069,22 @@
                                     "name"
                                 ]
                             }
+                        }
+                    },
+                    {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 304",
+                        "schema": {
+                            "type": "string"
                         }
                     },
                     {
@@ -3495,6 +4149,14 @@
                                     },
                                     "description": "a document of the endpoint \"showCustomer\" whose primary data is one resource of type \"customers\""
                                 }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "the If-None-Match field of the request is \"*\", which any current representation matches, so the response carries no content [primary: RFC 9110 13.1.2, 15.4.5]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
                             }
                         }
                     },
@@ -3576,6 +4238,21 @@
                             }
                         }
                     },
+                    "412": {
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "415": {
                         "description": "the request carries content, and the endpoint reads none",
                         "headers": {
@@ -3593,6 +4270,21 @@
                     },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -3666,6 +4358,22 @@
                                     "name"
                                 ]
                             }
+                        }
+                    },
+                    {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a write whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a write whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
                         }
                     },
                     {
@@ -3801,8 +4509,23 @@
                             }
                         }
                     },
+                    "412": {
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one, or the If-None-Match field is \"*\" or lists the current entity tag [primary: RFC 9110 13.1.1, 13.1.2]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "415": {
-                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile [spec, Content Negotiation]",
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -3836,6 +4559,21 @@
                     },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -3924,6 +4662,22 @@
                         }
                     },
                     {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 304",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
                         "$ref": "#/components/parameters/uiLocale.query"
                     },
                     {
@@ -3946,6 +4700,14 @@
                                 "schema": {
                                     "$ref": "#/components/schemas/orders.document"
                                 }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "the If-None-Match field of the request is \"*\", which any current representation matches, so the response carries no content [primary: RFC 9110 13.1.2, 15.4.5]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
                             }
                         }
                     },
@@ -4027,8 +4789,56 @@
                             }
                         }
                     },
+                    "412": {
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            },
+                            "Accept": {
+                                "$ref": "#/components/headers/Accept"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -4055,7 +4865,15 @@
                     {
                         "name": "If-Match",
                         "in": "header",
-                        "description": "the entity tag the write is conditional on, or \"*\" for any current representation; a write whose condition does not hold gets 412",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a write whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a write whose condition does not hold gets 412",
                         "schema": {
                             "type": "string"
                         }
@@ -4069,7 +4887,12 @@
                 ],
                 "responses": {
                     "204": {
-                        "description": "the resource of type \"orders\" is deleted and the response carries no content"
+                        "description": "the resource of type \"orders\" is deleted and the response carries no content",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        }
                     },
                     "400": {
                         "description": "the request names a query parameter the route does not process, lacks one it requires, the query parameter uiLocale that decides its language holds no basic language range, or carries a value or a document it cannot read",
@@ -4165,7 +4988,7 @@
                         }
                     },
                     "412": {
-                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one, or the If-None-Match field is \"*\" or lists the current entity tag [primary: RFC 9110 13.1.1, 13.1.2]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -4179,8 +5002,41 @@
                             }
                         }
                     },
+                    "415": {
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            },
+                            "Accept": {
+                                "$ref": "#/components/headers/Accept"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -4240,6 +5096,22 @@
                                     "name"
                                 ]
                             }
+                        }
+                    },
+                    {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 304",
+                        "schema": {
+                            "type": "string"
                         }
                     },
                     {
@@ -4304,6 +5176,14 @@
                                     },
                                     "description": "a document of the endpoint \"orderCustomer\" whose primary data is one resource of type \"customers\""
                                 }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "the If-None-Match field of the request is \"*\", which any current representation matches, so the response carries no content [primary: RFC 9110 13.1.2, 15.4.5]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
                             }
                         }
                     },
@@ -4385,6 +5265,21 @@
                             }
                         }
                     },
+                    "412": {
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "415": {
                         "description": "the request carries content, and the endpoint reads none",
                         "headers": {
@@ -4402,6 +5297,21 @@
                     },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -4472,6 +5382,22 @@
                         }
                     },
                     {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 304",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
                         "$ref": "#/components/parameters/uiLocale.query"
                     },
                     {
@@ -4494,6 +5420,14 @@
                                 "schema": {
                                     "$ref": "#/components/schemas/orders.customer.relationship"
                                 }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "the If-None-Match field of the request is \"*\", which any current representation matches, so the response carries no content [primary: RFC 9110 13.1.2, 15.4.5]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
                             }
                         }
                     },
@@ -4575,8 +5509,56 @@
                             }
                         }
                     },
+                    "412": {
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            },
+                            "Accept": {
+                                "$ref": "#/components/headers/Accept"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -4800,6 +5782,22 @@
                         }
                     },
                     {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 304",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
                         "$ref": "#/components/parameters/uiLocale.query"
                     },
                     {
@@ -4822,6 +5820,14 @@
                                 "schema": {
                                     "$ref": "#/components/schemas/pets.collection"
                                 }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "the If-None-Match field of the request is \"*\", which any current representation matches, so the response carries no content [primary: RFC 9110 13.1.2, 15.4.5]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
                             }
                         }
                     },
@@ -4903,6 +5909,21 @@
                             }
                         }
                     },
+                    "412": {
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "415": {
                         "description": "the request carries content, and the endpoint reads none",
                         "headers": {
@@ -4920,6 +5941,21 @@
                     },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -5029,7 +6065,15 @@
                     {
                         "name": "If-Match",
                         "in": "header",
-                        "description": "the entity tag the write is conditional on, or \"*\" for any current representation; a write whose condition does not hold gets 412",
+                        "description": "the entity tag the write is conditional on, or \"*\" for any current representation; a write whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "the entity tags none of which may be current for the write to run, or \"*\" for any current representation; a write whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
                         "schema": {
                             "type": "string"
                         }
@@ -5220,7 +6264,7 @@
                         }
                     },
                     "409": {
-                        "description": "the document of the request names a type or an id the endpoint does not accept at that place",
+                        "description": "the document of the request names a type or an id the endpoint does not accept at that place; the customer who adopts the pet owns it already",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -5235,7 +6279,7 @@
                         }
                     },
                     "412": {
-                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one, or the If-None-Match field is \"*\" or lists the current entity tag [primary: RFC 9110 13.1.1, 13.1.2]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -5250,7 +6294,7 @@
                         }
                     },
                     "415": {
-                        "description": "the content of the request is in a media type the endpoint reads no body of, or a JSON:API media type that carries a parameter other than ext and profile [spec, Content Negotiation]",
+                        "description": "the content of the request is in a media type the endpoint reads no body of, or a JSON:API media type that carries a parameter other than ext and profile, or an ext parameter, since an endpoint applies no extension [spec, Content Negotiation]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -5284,6 +6328,21 @@
                     },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -5391,6 +6450,22 @@
                         }
                     },
                     {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 304",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
                         "$ref": "#/components/parameters/uiLocale.query"
                     },
                     {
@@ -5467,6 +6542,14 @@
                             }
                         }
                     },
+                    "304": {
+                        "description": "the If-None-Match field of the request is \"*\", which any current representation matches, so the response carries no content [primary: RFC 9110 13.1.2, 15.4.5]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        }
+                    },
                     "400": {
                         "description": "the request names a query parameter the endpoint does not process, lacks one it requires, the query parameter uiLocale that decides its language holds no basic language range, or carries a value or a document it cannot read",
                         "headers": {
@@ -5530,6 +6613,21 @@
                             }
                         }
                     },
+                    "412": {
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "415": {
                         "description": "the request carries content, and the endpoint reads none",
                         "headers": {
@@ -5547,6 +6645,21 @@
                     },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -5644,6 +6757,22 @@
                         }
                     },
                     {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 304",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
                         "$ref": "#/components/parameters/uiLocale.query"
                     },
                     {
@@ -5731,6 +6860,14 @@
                             }
                         }
                     },
+                    "304": {
+                        "description": "the If-None-Match field of the request is \"*\", which any current representation matches, so the response carries no content [primary: RFC 9110 13.1.2, 15.4.5]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        }
+                    },
                     "400": {
                         "description": "the request names a query parameter the endpoint does not process, lacks one it requires, the query parameter uiLocale that decides its language holds no basic language range, or carries a value or a document it cannot read",
                         "headers": {
@@ -5794,6 +6931,21 @@
                             }
                         }
                     },
+                    "412": {
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "415": {
                         "description": "the request carries content, and the endpoint reads none",
                         "headers": {
@@ -5811,6 +6963,21 @@
                     },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -5846,6 +7013,22 @@
                         }
                     },
                     {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 304",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
                         "$ref": "#/components/parameters/uiLocale.query"
                     },
                     {
@@ -5873,180 +7056,16 @@
                             "image/png": {}
                         }
                     },
+                    "304": {
+                        "description": "the If-None-Match field of the request is \"*\", which any current representation matches, so the response carries no content [primary: RFC 9110 13.1.2, 15.4.5]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        }
+                    },
                     "400": {
                         "description": "the request names a query parameter the endpoint does not process, lacks one it requires, the query parameter uiLocale that decides its language holds no basic language range, or carries a value or a document it cannot read",
-                        "headers": {
-                            "Vary": {
-                                "$ref": "#/components/headers/Vary"
-                            }
-                        },
-                        "content": {
-                            "application/vnd.api+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/errors"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "the request carries no valid credentials and a challenge applies to it [primary: RFC 9110 15.5.2]",
-                        "headers": {
-                            "Vary": {
-                                "$ref": "#/components/headers/Vary"
-                            },
-                            "WWW-Authenticate": {
-                                "$ref": "#/components/headers/WWW-Authenticate"
-                            }
-                        },
-                        "content": {
-                            "application/vnd.api+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/errors"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "the request is denied",
-                        "headers": {
-                            "Vary": {
-                                "$ref": "#/components/headers/Vary"
-                            }
-                        },
-                        "content": {
-                            "application/vnd.api+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/errors"
-                                }
-                            }
-                        }
-                    },
-                    "404": {
-                        "description": "a parameter of the path names nothing, or the record it names does not exist or is hidden from the client",
-                        "headers": {
-                            "Vary": {
-                                "$ref": "#/components/headers/Vary"
-                            }
-                        },
-                        "content": {
-                            "application/vnd.api+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/errors"
-                                }
-                            }
-                        }
-                    },
-                    "406": {
-                        "description": "no representation the endpoint can respond with is acceptable to the Accept field of the request [spec, Content Negotiation]",
-                        "headers": {
-                            "Vary": {
-                                "$ref": "#/components/headers/Vary"
-                            }
-                        },
-                        "content": {
-                            "application/vnd.api+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/errors"
-                                }
-                            }
-                        }
-                    },
-                    "415": {
-                        "description": "the request carries content, and the endpoint reads none",
-                        "headers": {
-                            "Vary": {
-                                "$ref": "#/components/headers/Vary"
-                            }
-                        },
-                        "content": {
-                            "application/vnd.api+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/errors"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "description": "the request could not be carried out and the reason is written to the log of the site",
-                        "headers": {
-                            "Vary": {
-                                "$ref": "#/components/headers/Vary"
-                            }
-                        },
-                        "content": {
-                            "application/vnd.api+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/errors"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/pets/{id}/photos": {
-            "post": {
-                "tags": [
-                    "pets"
-                ],
-                "description": "a photo of the pet with its caption",
-                "operationId": "addPetPhoto",
-                "parameters": [
-                    {
-                        "name": "id",
-                        "in": "path",
-                        "required": true,
-                        "description": "the id of the resource of type \"pets\" the endpoint loads; a missing one gets 404",
-                        "schema": {
-                            "type": "string",
-                            "pattern": "^(?:0|[1-9][0-9]*)$"
-                        }
-                    },
-                    {
-                        "name": "If-Match",
-                        "in": "header",
-                        "description": "the entity tag the request is conditional on, or \"*\" for any current representation; a request whose condition does not hold gets 412",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "$ref": "#/components/parameters/uiLocale.query"
-                    },
-                    {
-                        "$ref": "#/components/parameters/Accept-Language.header"
-                    }
-                ],
-                "requestBody": {
-                    "description": "the body the endpoint \"addPetPhoto\" reads, picked by the Content-Type of the request",
-                    "content": {
-                        "multipart/form-data": {
-                            "schema": {
-                                "type": "object",
-                                "properties": {
-                                    "caption": {
-                                        "type": "string"
-                                    },
-                                    "photo": {
-                                        "description": "a file of the form"
-                                    }
-                                },
-                                "required": [
-                                    "caption",
-                                    "photo"
-                                ],
-                                "additionalProperties": false
-                            }
-                        }
-                    },
-                    "required": true
-                },
-                "responses": {
-                    "204": {
-                        "description": "the no-content response of the endpoint \"addPetPhoto\""
-                    },
-                    "400": {
-                        "description": "the request names a query parameter the endpoint does not process, lacks one it requires, the query parameter uiLocale that decides its language holds no basic language range, or carries a value or a document it cannot read, or a file of its form arrived cut",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -6138,6 +7157,221 @@
                             }
                         }
                     },
+                    "415": {
+                        "description": "the request carries content, and the endpoint reads none",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/pets/{id}/photos": {
+            "post": {
+                "tags": [
+                    "pets"
+                ],
+                "description": "a photo of the pet with its caption",
+                "operationId": "addPetPhoto",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "description": "the id of the resource of type \"pets\" the endpoint loads; a missing one gets 404",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9][0-9]*)$"
+                        }
+                    },
+                    {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "the entity tag the request is conditional on, or \"*\" for any current representation; a request whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "the entity tags none of which may be current for the write to run, or \"*\" for any current representation; a write whose condition does not hold gets 412. where a response carries no ETag, its representation matches \"*\" alone",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/uiLocale.query"
+                    },
+                    {
+                        "$ref": "#/components/parameters/Accept-Language.header"
+                    }
+                ],
+                "requestBody": {
+                    "description": "the body the endpoint \"addPetPhoto\" reads, picked by the Content-Type of the request",
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "caption": {
+                                        "type": "string"
+                                    },
+                                    "photo": {
+                                        "description": "a file of the form"
+                                    }
+                                },
+                                "required": [
+                                    "caption",
+                                    "photo"
+                                ],
+                                "additionalProperties": false
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "the no-content response of the endpoint \"addPetPhoto\"",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "the request names a query parameter the endpoint does not process, lacks one it requires, the query parameter uiLocale that decides its language holds no basic language range, or carries a value or a document it cannot read, or a file of its form arrived cut",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "the request carries no valid credentials and a challenge applies to it [primary: RFC 9110 15.5.2]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            },
+                            "WWW-Authenticate": {
+                                "$ref": "#/components/headers/WWW-Authenticate"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "the request is denied",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "a parameter of the path names nothing, or the record it names does not exist or is hidden from the client",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "description": "no representation the endpoint can respond with is acceptable to the Accept field of the request [spec, Content Negotiation]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "412": {
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one, or the If-None-Match field is \"*\" or lists the current entity tag [primary: RFC 9110 13.1.1, 13.1.2]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "413": {
                         "description": "the form of the request, or a file of it, is larger than the site takes; an error of a file names its field in the member field of its meta",
                         "headers": {
@@ -6154,7 +7388,7 @@
                         }
                     },
                     "415": {
-                        "description": "the content of the request is in a media type the endpoint reads no body of, or a JSON:API media type that carries a parameter other than ext and profile [spec, Content Negotiation]",
+                        "description": "the content of the request is in a media type the endpoint reads no body of, or a JSON:API media type that carries a parameter other than ext and profile, or an ext parameter, since an endpoint applies no extension [spec, Content Negotiation]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -6200,6 +7434,21 @@
                                 }
                             }
                         }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -6212,6 +7461,22 @@
                 "description": "a payment service tells of a payment in its own JSON",
                 "operationId": "paymentWebhook",
                 "parameters": [
+                    {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a write whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a write whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
                     {
                         "$ref": "#/components/parameters/uiLocale.query"
                     },
@@ -6342,8 +7607,23 @@
                             }
                         }
                     },
+                    "412": {
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one, or the If-None-Match field is \"*\" or lists the current entity tag [primary: RFC 9110 13.1.1, 13.1.2]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "415": {
-                        "description": "the content of the request is in a media type the endpoint reads no body of, or a JSON:API media type that carries a parameter other than ext and profile [spec, Content Negotiation]",
+                        "description": "the content of the request is in a media type the endpoint reads no body of, or a JSON:API media type that carries a parameter other than ext and profile, or an ext parameter, since an endpoint applies no extension [spec, Content Negotiation]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -6389,6 +7669,21 @@
                                 }
                             }
                         }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
                     }
                 },
                 "security": [
@@ -6407,6 +7702,22 @@
                 "description": "how many pets and customers the store holds",
                 "operationId": "stats",
                 "parameters": [
+                    {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 412",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "\"*\" for any current representation: the representation carries no entity tag, so a listed tag never matches; a reading whose condition does not hold gets 304",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
                     {
                         "$ref": "#/components/parameters/uiLocale.query"
                     },
@@ -6464,6 +7775,14 @@
                                     },
                                     "description": "a document of the endpoint \"stats\" with top-level meta alone"
                                 }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "the If-None-Match field of the request is \"*\", which any current representation matches, so the response carries no content [primary: RFC 9110 13.1.2, 15.4.5]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
                             }
                         }
                     },
@@ -6530,6 +7849,21 @@
                             }
                         }
                     },
+                    "412": {
+                        "description": "the If-Match field of the request is malformed, or no entity tag it lists is the current one [primary: RFC 9110 13.1.1]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "415": {
                         "description": "the request carries content, and the endpoint reads none",
                         "headers": {
@@ -6547,6 +7881,21 @@
                     },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -6627,6 +7976,14 @@
                         }
                     },
                     {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "never holds here: the POST of an atomic route addresses no representation, so a request that carries the field gets 412 [primary: RFC 9110 13.1.1]",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
                         "$ref": "#/components/parameters/uiLocale.query"
                     },
                     {
@@ -6664,7 +8021,12 @@
                         }
                     },
                     "204": {
-                        "description": "no operation of the request returns data, so the response carries no content [ext-atomic]"
+                        "description": "no operation of the request returns data, so the response carries no content [ext-atomic]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        }
                     },
                     "400": {
                         "description": "the request names a query parameter the route does not process, lacks one it requires, the query parameter uiLocale that decides its language holds no basic language range, or carries a value or a document it cannot read",
@@ -6745,7 +8107,22 @@
                         }
                     },
                     "409": {
-                        "description": "the request conflicts with the state of the API: an operation that targets a type the route does not take, an id that already exists, or a server constraint a write violates",
+                        "description": "the request conflicts with the state of the API: an operation that targets a type the route does not take, an id that already exists, or a server constraint a write violates; an operation that adds members to the relationship \"orders\" of type \"pets\": an order the request adds belongs to another pet",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "412": {
+                        "description": "the request carries If-Match, which never holds on an atomic route: its POST addresses no representation [primary: RFC 9110 13.1.1]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -6760,7 +8137,7 @@
                         }
                     },
                     "415": {
-                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile [spec, Content Negotiation]",
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -6792,8 +8169,38 @@
                             }
                         }
                     },
+                    "423": {
+                        "description": "an operation that deletes one resource of type \"pets\": the pet is reserved by an adoption under way",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -6874,6 +8281,14 @@
                         }
                     },
                     {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "never holds here: the POST of an atomic route addresses no representation, so a request that carries the field gets 412 [primary: RFC 9110 13.1.1]",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
                         "$ref": "#/components/parameters/uiLocale.query"
                     },
                     {
@@ -6911,7 +8326,12 @@
                         }
                     },
                     "204": {
-                        "description": "no operation of the request returns data, so the response carries no content [ext-atomic]"
+                        "description": "no operation of the request returns data, so the response carries no content [ext-atomic]",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        }
                     },
                     "400": {
                         "description": "the request names a query parameter the route does not process, lacks one it requires, the query parameter uiLocale that decides its language holds no basic language range, or carries a value or a document it cannot read",
@@ -6992,7 +8412,22 @@
                         }
                     },
                     "409": {
-                        "description": "the request conflicts with the state of the API: an operation that targets a type the route does not take, an id that already exists, or a server constraint a write violates",
+                        "description": "the request conflicts with the state of the API: an operation that targets a type the route does not take, an id that already exists, or a server constraint a write violates; an operation that adds members to the relationship \"orders\" of type \"pets\": an order the request adds belongs to another pet",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "412": {
+                        "description": "the request carries If-Match, which never holds on an atomic route: its POST addresses no representation [primary: RFC 9110 13.1.1]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -7007,7 +8442,7 @@
                         }
                     },
                     "415": {
-                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile [spec, Content Negotiation]",
+                        "description": "the content of the request is not the JSON:API media type, or that media type carries a parameter other than ext and profile, or an ext that names an extension the route does not apply or leaves out one it applies [spec, Content Negotiation]",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -7039,8 +8474,38 @@
                             }
                         }
                     },
+                    "423": {
+                        "description": "an operation that deletes one resource of type \"pets\": the pet is reserved by an adoption under way",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
                     "500": {
                         "description": "the request could not be carried out and the reason is written to the log of the site",
+                        "headers": {
+                            "Vary": {
+                                "$ref": "#/components/headers/Vary"
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/errors"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "the store is closed for maintenance",
                         "headers": {
                             "Vary": {
                                 "$ref": "#/components/headers/Vary"
@@ -10812,7 +12277,7 @@
                 }
             },
             "ETag": {
-                "description": "the entity tag of the selected representation, which a conditional write sends back in If-Match. a response to a request with include carries none, since its query selects another representation",
+                "description": "the entity tag of the selected representation, which a conditional request sends back in If-Match or If-None-Match. a response to a request with include carries none, since its query selects another representation, and nor does a response to a request that negotiates a media type other than JSON:API",
                 "schema": {
                     "type": "string"
                 }
@@ -10833,6 +12298,13 @@
             },
             "WWW-Authenticate": {
                 "description": "the authentication schemes that apply to this request, at least one of them [primary: RFC 9110 15.5.2]",
+                "required": true,
+                "schema": {
+                    "type": "string"
+                }
+            },
+            "Allow": {
+                "description": "the methods the target resource supports, which a 405 the project's code responds with carries: \"The origin server MUST generate an Allow header field in a 405 response\" [primary: RFC 9110 15.5.6]",
                 "required": true,
                 "schema": {
                     "type": "string"

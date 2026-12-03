@@ -75,24 +75,27 @@ final class ErrorResponseBuilderTest extends TestCase
         self::assertSame(DocumentEncoder::class, (string) $constructor[1]->getType());
         self::assertSame(LanguageSources::class, (string) $constructor[2]->getType());
         self::assertSame(
-            ['error', 'request', 'contentType', 'operationPosition', 'allowedMethods', 'acceptedMediaTypes'],
+            ['error', 'request', 'contentType', 'allowedMethods', 'readableMediaTypes', 'operationPosition'],
             ParameterNames::of($response),
         );
         self::assertSame(JsonApiException::class, (string) $response[0]->getType());
         self::assertSame(ServerRequest::class, (string) $response[1]->getType());
         self::assertSame('?' . MediaType::class, (string) $response[2]->getType());
-        self::assertSame('?int', (string) $response[3]->getType());
-        self::assertNull($response[3]->getDefaultValue());
+        self::assertSame('array', (string) $response[3]->getType());
+        self::assertFalse($response[3]->isOptional());
         self::assertSame('array', (string) $response[4]->getType());
-        self::assertSame([], $response[4]->getDefaultValue());
-        self::assertSame('array', (string) $response[5]->getType());
-        self::assertSame([], $response[5]->getDefaultValue());
+        self::assertFalse($response[4]->isOptional());
+        self::assertSame('?int', (string) $response[5]->getType());
+        self::assertNull($response[5]->getDefaultValue());
     }
 
     #[DataProvider('failures')]
     public function testTheStatusIsTheOneTheExceptionCarries(JsonApiException $error, int $status): void
     {
-        self::assertSame($status, self::builder()->response($error, self::request(), MediaType::jsonApi())->status);
+        self::assertSame(
+            $status,
+            self::builder()->response($error, self::request(), MediaType::jsonApi(), [], [])->status,
+        );
     }
 
     /**
@@ -123,6 +126,8 @@ final class ErrorResponseBuilderTest extends TestCase
             ]),
             self::request(),
             MediaType::jsonApi(),
+            [],
+            [],
         );
 
         self::assertNotNull($response->document);
@@ -159,6 +164,8 @@ final class ErrorResponseBuilderTest extends TestCase
             new JsonApiException(422, [$description]),
             self::request(),
             MediaType::jsonApi(),
+            [],
+            [],
             $position,
         );
 
@@ -202,6 +209,8 @@ final class ErrorResponseBuilderTest extends TestCase
             new JsonApiException(422, [new ErrorDescription(ErrorCode::UnknownField)]),
             self::request(),
             MediaType::jsonApi(),
+            [],
+            [],
             -1,
         );
     }
@@ -212,11 +221,15 @@ final class ErrorResponseBuilderTest extends TestCase
             new ForbiddenException([new ErrorDescription(ErrorCode::Forbidden)]),
             self::request(),
             MediaType::jsonApi([MediaType::ATOMIC_EXTENSION], [self::CURSOR_PROFILE]),
+            [],
+            [],
         );
         $unnegotiated = self::builder()->response(
             new ForbiddenException([new ErrorDescription(ErrorCode::Forbidden)]),
             self::request(),
             null,
+            [],
+            [],
         );
 
         self::assertNotNull($applied->document);
@@ -240,11 +253,15 @@ final class ErrorResponseBuilderTest extends TestCase
             new ForbiddenException([new ErrorDescription(ErrorCode::Forbidden)]),
             self::request(),
             $negotiated,
+            [],
+            [],
         );
         $unnegotiated = self::builder()->response(
             new ForbiddenException([new ErrorDescription(ErrorCode::Forbidden)]),
             self::request(),
             null,
+            [],
+            [],
         );
 
         self::assertSame($negotiated->toHeaderValue(), $applied->headers->line('Content-Type'));
@@ -257,6 +274,8 @@ final class ErrorResponseBuilderTest extends TestCase
             new ForbiddenException([new ErrorDescription(ErrorCode::Forbidden)]),
             self::request(),
             MediaType::jsonApi(),
+            [],
+            [],
         );
 
         self::assertSame(['content-type', 'vary'], array_keys($response->headers->all()));
@@ -280,6 +299,8 @@ final class ErrorResponseBuilderTest extends TestCase
             new ForbiddenException([new ErrorDescription(ErrorCode::Forbidden)]),
             self::request($query, $headers),
             MediaType::jsonApi(),
+            [],
+            [],
         );
 
         self::assertSame($vary, $response->headers->line(FieldName::VARY));
@@ -304,6 +325,8 @@ final class ErrorResponseBuilderTest extends TestCase
             new ForbiddenException([new ErrorDescription(ErrorCode::Forbidden)]),
             self::request([], ['Accept-Language' => 'en']),
             MediaType::jsonApi(),
+            [],
+            [],
         );
 
         self::assertSame('Accept', $response->headers->line(FieldName::VARY));
@@ -321,6 +344,8 @@ final class ErrorResponseBuilderTest extends TestCase
             ),
             self::request(),
             MediaType::jsonApi(),
+            [],
+            [],
         );
 
         self::assertSame(
@@ -333,7 +358,7 @@ final class ErrorResponseBuilderTest extends TestCase
     #[DataProvider('failuresWithoutAChallenge')]
     public function testAFailureWithoutAChallengeWritesNoWwwAuthenticateField(JsonApiException $error): void
     {
-        $response = self::builder()->response($error, self::request(), MediaType::jsonApi());
+        $response = self::builder()->response($error, self::request(), MediaType::jsonApi(), [], []);
 
         self::assertFalse($response->headers->has(FieldName::WWW_AUTHENTICATE));
     }
@@ -360,8 +385,8 @@ final class ErrorResponseBuilderTest extends TestCase
             self::methodNotAllowed(),
             self::request(),
             MediaType::jsonApi(),
-            null,
             ['GET', 'HEAD', 'PATCH'],
+            [],
         );
 
         self::assertSame(405, $response->status);
@@ -370,7 +395,13 @@ final class ErrorResponseBuilderTest extends TestCase
 
     public function testAMethodNotAllowedWithoutMethodsWritesTheEmptyAllowFieldValue(): void
     {
-        $response = self::builder()->response(self::methodNotAllowed(), self::request(), MediaType::jsonApi());
+        $response = self::builder()->response(
+            self::methodNotAllowed(),
+            self::request(),
+            MediaType::jsonApi(),
+            [],
+            [],
+        );
 
         self::assertTrue($response->headers->has(FieldName::ALLOW));
         self::assertSame('', $response->headers->line(FieldName::ALLOW));
@@ -382,7 +413,6 @@ final class ErrorResponseBuilderTest extends TestCase
             new UnsupportedMediaTypeException([new ErrorDescription(ErrorCode::UnsupportedMediaType)]),
             self::request(),
             MediaType::jsonApi(),
-            null,
             [],
             [MediaType::jsonApi(), new MediaType('multipart', 'form-data')],
         );
@@ -401,39 +431,54 @@ final class ErrorResponseBuilderTest extends TestCase
             new UnsupportedMediaTypeException([new ErrorDescription(ErrorCode::UnsupportedMediaType)]),
             self::request(),
             MediaType::jsonApi(),
+            [],
+            [],
         );
 
         self::assertFalse($response->headers->has(FieldName::ACCEPT));
     }
 
-    public function testAcceptedMediaTypesOnAnyOtherStatusAreRefused(): void
+    /**
+     * every case passes a method and a readable media type,
+     * so the status alone decides which fields are written
+     *
+     * @param list<string> $fields
+     */
+    #[DataProvider('statusesAndTheirFields')]
+    public function testTheStatusPicksTheFieldsThatNameTheFactsOfTheTarget(JsonApiException $error, array $fields): void
     {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('the Accept field is written on a 415 and on no other status, and this'
-            . ' response carries 403 (RFC 9110 15.5.16)');
-
-        self::builder()->response(
-            new ForbiddenException([new ErrorDescription(ErrorCode::Forbidden)]),
+        $response = self::builder()->response(
+            $error,
             self::request(),
             MediaType::jsonApi(),
-            null,
-            [],
+            ['GET'],
             [MediaType::jsonApi()],
         );
+
+        self::assertSame($fields, array_keys($response->headers->all()));
     }
 
-    public function testAllowedMethodsOnAnyOtherStatusAreRefused(): void
+    /**
+     * @return iterable<string, array{JsonApiException, list<string>}>
+     */
+    public static function statusesAndTheirFields(): iterable
     {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('the Allow field is written on a 405 and on no other status');
-
-        self::builder()->response(
+        yield 'a 401' => [
+            new UnauthorizedException(
+                [new ErrorDescription(ErrorCode::Unauthorized)],
+                [new Challenge('Basic', ['realm' => 'WordPress'])],
+            ),
+            ['content-type', 'vary', 'www-authenticate'],
+        ];
+        yield 'a 403' => [
             new ForbiddenException([new ErrorDescription(ErrorCode::Forbidden)]),
-            self::request(),
-            MediaType::jsonApi(),
-            null,
-            ['GET'],
-        );
+            ['content-type', 'vary'],
+        ];
+        yield 'a 405' => [self::methodNotAllowed(), ['content-type', 'vary', 'allow']];
+        yield 'a 415' => [
+            new UnsupportedMediaTypeException([new ErrorDescription(ErrorCode::UnsupportedMediaType)]),
+            ['content-type', 'vary', 'accept'],
+        ];
     }
 
     public function testAMethodThatIsNoTokenIsRefused(): void
@@ -441,7 +486,7 @@ final class ErrorResponseBuilderTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('is no token');
 
-        self::builder()->response(self::methodNotAllowed(), self::request(), MediaType::jsonApi(), null, ['GET,HEAD']);
+        self::builder()->response(self::methodNotAllowed(), self::request(), MediaType::jsonApi(), ['GET,HEAD'], []);
     }
 
     public function testARepeatedMethodIsRefused(): void
@@ -453,8 +498,8 @@ final class ErrorResponseBuilderTest extends TestCase
             self::methodNotAllowed(),
             self::request(),
             MediaType::jsonApi(),
-            null,
             ['GET', 'GET'],
+            [],
         );
     }
 
@@ -470,13 +515,15 @@ final class ErrorResponseBuilderTest extends TestCase
             ),
             self::request(),
             MediaType::jsonApi(),
+            [],
+            [],
         );
         $refused = self::builder()->response(
             self::methodNotAllowed(),
             self::request(),
             MediaType::jsonApi(),
-            null,
             ['GET'],
+            [],
         );
 
         self::assertSame(['content-type', 'vary', 'www-authenticate'], array_keys($response->headers->all()));

@@ -28,6 +28,7 @@ use Polunich\WpJsonApi\Document\ErrorObject;
 use Polunich\WpJsonApi\Document\ErrorSource;
 use Polunich\WpJsonApi\Document\Links;
 use Polunich\WpJsonApi\Document\Member;
+use Polunich\WpJsonApi\Http\StatusCode;
 use ReflectionReference;
 use stdClass;
 
@@ -75,7 +76,7 @@ final readonly class ErrorFactory
      */
     public function create(ErrorDescription $description, int $status, ?int $operationPosition = null): ErrorObject
     {
-        if ($status < 400 || $status > 599) {
+        if (!StatusCode::isError($status)) {
             throw new InvalidArgumentException(
                 'an error object is created for a 4xx or 5xx status code, got ' . $status,
             );

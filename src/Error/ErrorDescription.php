@@ -24,6 +24,7 @@ namespace Polunich\WpJsonApi\Error;
 
 use InvalidArgumentException;
 use Polunich\WpJsonApi\Http\FieldValueGrammar;
+use Polunich\WpJsonApi\Http\StatusCode;
 use Polunich\WpJsonApi\Text\Printable;
 
 /**
@@ -96,7 +97,7 @@ final readonly class ErrorDescription
             );
         }
 
-        if ($status !== null && ($status < 400 || $status > 599)) {
+        if ($status !== null && !StatusCode::isError($status)) {
             throw new InvalidArgumentException(
                 'the status of an error description must be a 4xx or 5xx status code, got ' . $status,
             );

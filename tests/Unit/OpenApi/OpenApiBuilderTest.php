@@ -133,6 +133,7 @@ final class OpenApiBuilderTest extends TestCase
                 'Location',
                 'Content-Location',
                 'WWW-Authenticate',
+                'Allow',
                 'Accept',
                 'Content-Disposition',
                 'Content-Length',

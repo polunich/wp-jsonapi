@@ -26,6 +26,7 @@ use Closure;
 use Polunich\WpJsonApi\Http\Content;
 use Polunich\WpJsonApi\Http\FieldName;
 use Polunich\WpJsonApi\Http\Method;
+use Polunich\WpJsonApi\Http\StatusCode;
 use Polunich\WpJsonApi\Metadata\Route;
 use Polunich\WpJsonApi\Server\Server;
 use Psr\Log\LoggerInterface;
@@ -159,7 +160,10 @@ final class ResponseFilter
             return $this->serve($recorded);
         }
 
-        if (!$response instanceof WP_HTTP_Response || $response->get_status() < 400) {
+        if (
+            !$response instanceof WP_HTTP_Response
+            || StatusCode::classOf($response->get_status()) < StatusCode::CLIENT_ERROR_CLASS
+        ) {
             return $response;
         }
 

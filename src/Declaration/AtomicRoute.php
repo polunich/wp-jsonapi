@@ -57,6 +57,9 @@ final class AtomicRoute
     /** @var ?list<SecurityScheme> */
     private ?array $securitySchemes = null;
 
+    /** @var array<int, string> status => description */
+    private array $errorResponses = [];
+
     /**
      * @internal created by the builder of the API
      */
@@ -154,9 +157,31 @@ final class AtomicRoute
     }
 
     /**
-     * @throws InvalidArgumentException when the route declares no name, its path is refused
-     *                                  or holds a parameter, or it names a type that is not
-     *                                  declared, or one twice
+     * an error response of the route, under the rules of `Endpoint::errorResponse()`,
+     * for a status of its own, such as one the transaction boundary throws.
+     * what its types and their relationships declare for their writes stands here already
+     *
+     * @param int    $status      4xx or 5xx, which the API build checks
+     * @param string $description what the status means on this route; never empty
+     *
+     * @throws InvalidArgumentException when an error response of that status is written twice
+     */
+    public function errorResponse(int $status, string $description): self
+    {
+        if (array_key_exists($status, $this->errorResponses)) {
+            throw WrittenTwice::refusal($this->owner(), sprintf('an error response of %d', $status));
+        }
+
+        $this->errorResponses[$status] = $description;
+
+        return $this;
+    }
+
+    /**
+     * @throws InvalidArgumentException when the route declares no name,
+     *                                  its path holds a parameter or is refused,
+     *                                  it names a type that is not declared,
+     *                                  or `AtomicRouteMetadata` refuses it
      *
      * @internal
      */
@@ -196,6 +221,7 @@ final class AtomicRoute
             $this->tag,
             $this->description,
             $this->securitySchemes,
+            $this->errorResponses,
         );
     }
 

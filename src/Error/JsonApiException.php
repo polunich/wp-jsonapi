@@ -23,6 +23,7 @@ declare(strict_types=1);
 namespace Polunich\WpJsonApi\Error;
 
 use InvalidArgumentException;
+use Polunich\WpJsonApi\Http\StatusCode;
 use Polunich\WpJsonApi\Text\Printable;
 use RuntimeException;
 use Throwable;
@@ -56,7 +57,7 @@ class JsonApiException extends RuntimeException
         array $descriptions,
         ?Throwable $previous = null,
     ) {
-        if ($status < 400 || $status > 599) {
+        if (!StatusCode::isError($status)) {
             throw new InvalidArgumentException(
                 'a JSON:API exception carries a 4xx or 5xx status code, got ' . $status,
             );

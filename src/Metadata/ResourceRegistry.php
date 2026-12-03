@@ -24,6 +24,7 @@ namespace Polunich\WpJsonApi\Metadata;
 
 use InvalidArgumentException;
 use OutOfBoundsException;
+use Polunich\WpJsonApi\Metadata\Endpoint\ResponseMetadata;
 use Polunich\WpJsonApi\Operation\FetchCollection;
 use Polunich\WpJsonApi\Operation\FetchRelated;
 use Polunich\WpJsonApi\Operation\FetchRelationship;
@@ -49,7 +50,10 @@ use Polunich\WpJsonApi\Text\Printable;
  *   and none is nullable.
  *
  * which path a sort, an include or a filter may name,
- * and how a paginated reading is sized and ordered, is decided here and nowhere else,
+ * how a paginated reading is sized and ordered,
+ * what the preconditions of an endpoint compare and require,
+ * and whether its response carries an entity tag,
+ * is decided here and nowhere else,
  * so every reader of the declarations gets one result
  *
  * @internal
@@ -305,6 +309,41 @@ final readonly class ResourceRegistry
         $type = self::pageTypeOf($endpoint);
 
         return $endpoint->defaultSort ?? $this->get($type)->defaultSort;
+    }
+
+    /**
+     * whether a request to the endpoint gets 428 without `If-Match`
+     *
+     * @throws OutOfBoundsException when the type of the precondition record is not declared
+     */
+    public function endpointRequiresIfMatch(EndpointMetadata $endpoint): bool
+    {
+        $type = $endpoint->preconditionType();
+
+        return $type !== null && $endpoint->writesPreconditionRecord() && $this->get($type)->requiresPreconditions();
+    }
+
+    /**
+     * whether the preconditions of the endpoint compare an entity tag,
+     * built from the version the type of its precondition record declares
+     *
+     * @throws OutOfBoundsException when the type of the precondition record is not declared
+     */
+    public function endpointComparesEntityTag(EndpointMetadata $endpoint): bool
+    {
+        $type = $endpoint->preconditionType();
+
+        return $type !== null && $this->get($type)->versionPolicy !== null;
+    }
+
+    /**
+     * @throws OutOfBoundsException when the type of the response is not declared
+     */
+    public function endpointCarriesEntityTag(EndpointMetadata $endpoint, ResponseMetadata $response): bool
+    {
+        return $response->type !== null
+            && $endpoint->mayCarryEntityTag($response)
+            && $this->get($response->type)->versionPolicy !== null;
     }
 
     /**

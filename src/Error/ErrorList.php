@@ -23,6 +23,7 @@ declare(strict_types=1);
 namespace Polunich\WpJsonApi\Error;
 
 use InvalidArgumentException;
+use Polunich\WpJsonApi\Http\StatusCode;
 
 /**
  * collects every problem of one step of a request and returns them as one exception,
@@ -59,7 +60,7 @@ final class ErrorList
             );
         }
 
-        if ($status < 400 || $status > 499) {
+        if (!StatusCode::isClientError($status)) {
             throw new InvalidArgumentException(
                 'an error list collects request errors, whose status is a 4xx other than 401, got ' . $status,
             );

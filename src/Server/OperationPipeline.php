@@ -64,7 +64,7 @@ final readonly class OperationPipeline
      */
     public function negotiate(OperationRoute $route, ServerRequest $request): Negotiation
     {
-        return $this->negotiator->negotiateRoute($request, $route->routeKind);
+        return $this->negotiator->negotiateRoute($request, $route);
     }
 
     /**

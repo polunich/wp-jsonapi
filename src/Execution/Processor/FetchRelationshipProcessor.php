@@ -108,7 +108,7 @@ final readonly class FetchRelationshipProcessor implements OperationProcessor
             $linkage,
             $this->includes->loadFromRelationship(GraphRequest::of($operation), $parentType, $name, $related, $context),
             $operation->fields,
-            $this->preconditions->entityTag($parentType, $context->record(), $context),
+            $this->preconditions->responseEntityTag($operation->kind(), $parentType, $context->record(), $context),
         );
     }
 

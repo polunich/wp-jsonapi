@@ -202,6 +202,33 @@ final class ServerForeignErrorTest extends JournaledServerTestCase
         self::assertSame('', $response->headers->line('Allow'));
     }
 
+    public function testAForeignUnsupportedMediaTypeCarriesTheAcceptFieldOfTheRouteItMatched(): void
+    {
+        $response = self::server(self::journal())->convertForeignError(
+            415,
+            'unsupported_content',
+            'The content of the request is in a media type the site does not read.',
+            self::request('POST'),
+            self::route(OperationKind::CreateResource),
+        );
+
+        self::assertSame(415, $response->status);
+        self::assertSame(self::JSON_API, $response->headers->line('Accept'));
+    }
+
+    public function testAForeignUnsupportedMediaTypeWithoutARouteCarriesNoAcceptField(): void
+    {
+        $response = self::server(self::journal())->convertForeignError(
+            415,
+            'unsupported_content',
+            'The content of the request is in a media type the site does not read.',
+            self::request('POST'),
+        );
+
+        self::assertSame(415, $response->status);
+        self::assertFalse($response->headers->has('Accept'));
+    }
+
     public function testNoOtherStatusCarriesAnAllowField(): void
     {
         $response = self::server(self::journal())->convertForeignError(

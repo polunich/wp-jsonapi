@@ -56,6 +56,7 @@ final class AtomicRouteTest extends TestCase
             ->tag('bulk')
             ->description('the operations on pets and orders')
             ->securitySchemes(SecurityScheme::applicationPasswords())
+            ->errorResponse(503, 'the store is down')
             ->build(self::registry());
 
         self::assertSame('petOperations', $route->name);
@@ -64,6 +65,7 @@ final class AtomicRouteTest extends TestCase
         self::assertSame('bulk', $route->tag);
         self::assertSame('the operations on pets and orders', $route->description);
         self::assertEquals([SecurityScheme::applicationPasswords()], $route->securitySchemes);
+        self::assertSame([503 => 'the store is down'], $route->errorResponses);
     }
 
     public function testWithoutTypesTheRouteTakesEveryTypeInDeclarationOrder(): void
@@ -74,6 +76,7 @@ final class AtomicRouteTest extends TestCase
         self::assertNull($route->tag);
         self::assertNull($route->description);
         self::assertNull($route->securitySchemes);
+        self::assertSame([], $route->errorResponses);
     }
 
     public function testTheMetadataIsReadWhenItIsBuilt(): void
@@ -97,7 +100,8 @@ final class AtomicRouteTest extends TestCase
             ->types('pets')
             ->tag('bulk')
             ->description('the operations on pets')
-            ->securitySchemes();
+            ->securitySchemes()
+            ->errorResponse(503, 'the store is down');
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage(sprintf(
@@ -128,6 +132,9 @@ final class AtomicRouteTest extends TestCase
         yield 'the security schemes' => [static function (AtomicRoute $route): mixed {
             return $route->securitySchemes(SecurityScheme::restNonce());
         }, 'its security schemes'];
+        yield 'an error response of one status' => [static function (AtomicRoute $route): mixed {
+            return $route->errorResponse(503, 'the operations are paused');
+        }, 'an error response of 503'];
     }
 
     public function testAPartWrittenTwiceBeforeTheNameNamesThePath(): void

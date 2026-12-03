@@ -78,7 +78,7 @@ final readonly class FetchResourceProcessor implements OperationProcessor
             $this->includes->load(GraphRequest::of($operation), [$resource], $context),
             $operation->fields,
             200,
-            $this->preconditions->entityTag($type, $context->record(), $context),
+            $this->preconditions->responseEntityTag($operation->kind(), $type, $context->record(), $context),
         );
     }
 }

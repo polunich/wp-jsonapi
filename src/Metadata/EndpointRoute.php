@@ -56,4 +56,14 @@ final readonly class EndpointRoute extends Route
     {
         return sprintf('route of the endpoint "%s"', $this->endpoint->name);
     }
+
+    public function extensions(): array
+    {
+        return $this->endpoint->extensions();
+    }
+
+    public function readableMediaTypes(): array
+    {
+        return $this->endpoint->readableMediaTypes();
+    }
 }
