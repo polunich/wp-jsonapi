@@ -45,6 +45,10 @@ use UnexpectedValueException;
  * so only a to-one may be nullable.
  * a to-one that is not nullable must be required on create, or a create could leave it empty.
  *
+ * `$filterable` and `$sortable` permit a filter member and a sort path through the relationship;
+ * `ResourceRegistry` decides whether one resolves.
+ * a sort path runs through to-one relationships alone, so only a to-one may be sortable
+ *
  * `$defaultSort` and `$paginationPolicy` hold only what a to-many relationship declares,
  * null where it declares nothing: a relationship is built before any registry exists,
  * so every reading asks `ResourceRegistry` for the resolved sort and policy
@@ -65,7 +69,8 @@ final readonly class RelationshipMetadata
      *
      * @throws InvalidArgumentException when the name is no field name,
      *                                  or the related type no type name;
-     *                                  a to-many has a related id accessor or is nullable;
+     *                                  a to-many has a related id accessor,
+     *                                  is nullable or sortable;
      *                                  a related id accessor comes without `linkageAlwaysPresent`;
      *                                  the exclusion is not one of a relationship,
      *                                  or excludes both reads without `linkageAlwaysPresent`;
@@ -92,6 +97,8 @@ final readonly class RelationshipMetadata
         public bool $nullable,
         public bool $linkageAlwaysPresent,
         public bool $includable,
+        public bool $filterable,
+        public bool $sortable,
         public array $updates,
         public RouteExclusion $excluded,
         public WriteRule $writeRule,
@@ -293,7 +300,8 @@ final readonly class RelationshipMetadata
     }
 
     /**
-     * @throws InvalidArgumentException when it has a related id accessor, is declared nullable,
+     * @throws InvalidArgumentException when it has a related id accessor,
+     *                                  is declared nullable or sortable,
      *                                  or declares the empty sort
      */
     private function checkToMany(): void
@@ -309,6 +317,14 @@ final readonly class RelationshipMetadata
             throw new InvalidArgumentException(sprintf(
                 'to-many relationship "%s" is declared nullable, and an empty to-many relationship is [] and never'
                 . ' null [spec]',
+                $this->name,
+            ));
+        }
+
+        if ($this->sortable) {
+            throw new InvalidArgumentException(sprintf(
+                'to-many relationship "%s" is declared sortable, and a sort path runs through to-one relationships'
+                . ' alone',
                 $this->name,
             ));
         }

@@ -66,6 +66,7 @@ final class RelationshipTest extends TestCase
 
         self::assertSame($relationship, $relationship->linkageAlwaysPresent());
         self::assertSame($relationship, $relationship->notIncludable());
+        self::assertSame($relationship, $relationship->notFilterable());
         self::assertSame($relationship, $relationship->except(OperationKind::FetchRelated));
         self::assertSame($relationship, $relationship->replaceable());
         self::assertSame($relationship, $relationship->creatable());
@@ -314,6 +315,16 @@ final class RelationshipTest extends TestCase
     public function testNotIncludableMakesTheRelationshipOneIncludeMayNotName(Closure $make): void
     {
         self::assertFalse($make()->notIncludable()->build()->includable);
+    }
+
+    /**
+     * @param Closure(): Relationship $make
+     */
+    #[DataProvider('builders')]
+    public function testAFilterMayNameTheRelationshipUntilTheDeclarationSaysNotFilterable(Closure $make): void
+    {
+        self::assertTrue($make()->build()->filterable);
+        self::assertFalse($make()->notFilterable()->build()->filterable);
     }
 
     /**

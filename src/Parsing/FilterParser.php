@@ -63,7 +63,7 @@ final readonly class FilterParser
      *
      * @param mixed  $filter text, or arrays of text where the client wrote brackets
      * @param string $type   the type whose records are filtered;
-     *                       its include depth caps the relationships a path runs through
+     *                       its `filterDepth()` caps the relationships a path runs through
      *
      * @throws OutOfBoundsException when the type, or a type a path runs through, is not declared
      */
@@ -77,7 +77,7 @@ final readonly class FilterParser
             $filter,
             $type,
             ParameterFamily::Filter->value,
-            $this->api->resources->get($type)->maxIncludeDepth,
+            $this->api->resources->filterDepth($type),
             $errors,
         );
     }
@@ -189,6 +189,8 @@ final readonly class FilterParser
     /**
      * a field or the id reads its conditions;
      * a relationship reads a filter object of its related type one relationship deeper.
+     * the registry resolves a relationship only where a condition lies within the depth left,
+     * so a path too deep is refused at the relationship that leads out of reach.
      * a dotted key names no member: a condition through a relationship is written nested
      *
      * @throws OutOfBoundsException when the type or the related type is not declared
@@ -201,14 +203,15 @@ final readonly class FilterParser
         int $depth,
         ErrorList $errors,
     ): ?FilterNode {
-        $member = $this->api->resources->filterMember($type, $name);
-        $relationship = $member?->relationship;
+        $member = $this->api->resources->filterMember($type, $name, $depth);
 
-        if ($member === null || ($relationship !== null && $depth === 0)) {
+        if ($member === null) {
             self::refuse($errors, ErrorCode::UnsupportedFilterField, ['type' => $type, 'field' => $name], $parameter);
 
             return null;
         }
+
+        $relationship = $member->relationship;
 
         if ($relationship === null) {
             return $this->conditions($child, $member, $parameter, $errors);

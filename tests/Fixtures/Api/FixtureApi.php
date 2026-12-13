@@ -63,6 +63,9 @@ use ReflectionProperty;
  * and respond with 403; the route of one customer and the related route of the `customer`
  * of an order are excluded too, and an endpoint responds in the place of each.
  *
+ * the `orders` of a pet declare `notFilterable()`,
+ * and the `customer` of an order declares `notSortable()`.
+ *
  * the 423 of deleting a pet `InMemoryStore::reserve()` marks
  * and the 409 of an adoption by the customer who owns the pet already
  * come from exceptions of the plugin's own, not `JsonApiException`s, through `exceptionMappers()`
@@ -155,6 +158,7 @@ final class FixtureApi
             ->relationship(
                 ToMany::make('orders', InMemoryStore::ORDERS)
                     ->linkageAlwaysPresent()
+                    ->notFilterable()
                     ->creatable()
                     ->updatable()
                     ->replaceable()
@@ -237,6 +241,7 @@ final class FixtureApi
                     ->notNullable()
                     ->creatable()
                     ->required()
+                    ->notSortable()
                     ->except(OperationKind::FetchRelated),
             )
             ->reader($storeImplementation)

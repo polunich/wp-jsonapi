@@ -822,6 +822,8 @@ final class DocumentSchemaBuilderTest extends TestCase
                     false,
                     false,
                     true,
+                    true,
+                    false,
                     [],
                     RouteExclusion::none(RouteOwner::Relationship),
                     new WriteRule(true, true, false),

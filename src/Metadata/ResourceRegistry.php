@@ -80,6 +80,16 @@ final readonly class ResourceRegistry
     private array $relationshipPolicies;
 
     /**
+     * the fewest relationships a filter runs through from a type to a condition:
+     * 0 where the id or an attribute declares operators,
+     * otherwise one more than the least among the types its filterable relationships point at.
+     * a type from which no filter reaches a condition is absent
+     *
+     * @var array<array-key, int<0, max>> type => relationships
+     */
+    private array $conditionDepths;
+
+    /**
      * @param list<ResourceMetadata> $resources in declaration order
      *
      * @throws InvalidArgumentException when a type is declared twice;
@@ -112,6 +122,8 @@ final readonly class ResourceRegistry
         foreach ($byType as $resource) {
             $this->checkReferences($resource);
         }
+
+        $this->conditionDepths = self::conditionDepthsOf($byType);
 
         $toManyTargets = [];
 
@@ -406,8 +418,8 @@ final readonly class ResourceRegistry
     }
 
     /**
-     * a sort path is at most `MAX_SORT_DEPTH` to-one relationships followed by a sortable attribute
-     * or by `id`: `name`, `id`, `owner.name`, `owner.id`.
+     * a sort path is at most `MAX_SORT_DEPTH` sortable to-one relationships,
+     * then a sortable attribute or `id`: `name`, `id`, `owner.name`, `owner.id`.
      * whether a nullable path may be sorted by is the caller's decision
      *
      * @param string $type the type whose records the sort orders
@@ -445,6 +457,16 @@ final readonly class ResourceRegistry
                 ));
             }
 
+            if (!$relationship->sortable) {
+                throw new InvalidArgumentException(sprintf(
+                    'sort path "%s" runs through relationship "%s" of type "%s", which declares notSortable(), and a'
+                    . ' sort path runs through sortable relationships alone',
+                    $path->toString(),
+                    $name,
+                    $resource->type,
+                ));
+            }
+
             $relationships[] = $relationship;
             $resource = $this->get($relationship->relatedType);
         }
@@ -470,7 +492,7 @@ final readonly class ResourceRegistry
 
     /**
      * exactly the paths `sortPath()` resolves, in declaration order: `id`, the sortable attributes,
-     * then the same through each to-one relationship while `MAX_SORT_DEPTH` allows
+     * then the same through each sortable to-one relationship while `MAX_SORT_DEPTH` allows
      *
      * @return list<SortPath>
      *
@@ -510,7 +532,7 @@ final readonly class ResourceRegistry
         }
 
         foreach ($resource->relationships as $relationship) {
-            if ($relationship->cardinality === Cardinality::ToOne) {
+            if ($relationship->cardinality === Cardinality::ToOne && $relationship->sortable) {
                 $paths = [
                     ...$paths,
                     ...$this->sortPathsThrough($this->get($relationship->relatedType), [...$chain, $relationship]),
@@ -626,18 +648,31 @@ final readonly class ResourceRegistry
     }
 
     /**
-     * the member of the filter object of the type that the name reads:
-     * an attribute that declares operators, the id where the type declares operators for it,
-     * or a relationship, whose value is a filter object of its related type.
-     * null for any other name, a dotted path included:
-     * a condition through a relationship is written nested
-     *
-     * @param string $type the type whose filter object holds the member
-     * @param string $name as the client wrote it
+     * the relationships a filter of the type may run through from its top: its include depth
      *
      * @throws OutOfBoundsException when the type is not declared
      */
-    public function filterMember(string $type, string $name): ?FilterMember
+    public function filterDepth(string $type): int
+    {
+        return $this->get($type)->maxIncludeDepth;
+    }
+
+    /**
+     * the member of the filter object of the type that the name reads:
+     * an attribute that declares operators, the id where the type declares operators for it,
+     * or a filterable relationship through which a condition lies within the depth,
+     * whose value is a filter object of its related type.
+     * null for any other name, a dotted path included:
+     * a condition through a relationship is written nested
+     *
+     * @param string $type  the type whose filter object holds the member
+     * @param string $name  as the client wrote it
+     * @param int    $depth how many more relationships a filter may run through from this object,
+     *                      `filterDepth()` of the type a filter starts at
+     *
+     * @throws OutOfBoundsException when the type is not declared
+     */
+    public function filterMember(string $type, string $name, int $depth): ?FilterMember
     {
         $resource = $this->get($type);
 
@@ -653,17 +688,21 @@ final readonly class ResourceRegistry
 
         $relationship = $resource->relationships[$name] ?? null;
 
-        return $relationship === null ? null : new FilterMember($name, $resource, null, $relationship);
+        return $relationship === null || !$this->isFilterMember($relationship, $depth)
+            ? null
+            : new FilterMember($name, $resource, null, $relationship);
     }
 
     /**
-     * exactly the members `filterMember()` resolves, in declaration order
+     * exactly the members `filterMember()` resolves at the depth, in declaration order
+     *
+     * @param int $depth how many more relationships a filter may run through from this object
      *
      * @return list<FilterMember>
      *
      * @throws OutOfBoundsException when the type is not declared
      */
-    public function filterMembers(string $type): array
+    public function filterMembers(string $type, int $depth): array
     {
         $resource = $this->get($type);
         $members = [];
@@ -679,10 +718,79 @@ final readonly class ResourceRegistry
         }
 
         foreach ($resource->relationships as $relationship) {
-            $members[] = new FilterMember($relationship->name, $resource, null, $relationship);
+            if ($this->isFilterMember($relationship, $depth)) {
+                $members[] = new FilterMember($relationship->name, $resource, null, $relationship);
+            }
         }
 
         return $members;
+    }
+
+    /**
+     * a relationship that is not filterable, or through which no condition lies
+     * within the depth left after it, is no member: every request naming it would get 400
+     */
+    private function isFilterMember(RelationshipMetadata $relationship, int $depth): bool
+    {
+        $conditionDepth = $this->conditionDepths[$relationship->relatedType] ?? null;
+
+        return $relationship->filterable && $conditionDepth !== null && $conditionDepth < $depth;
+    }
+
+    /**
+     * breadth first, one level per pass over the types: a type joins at the first level
+     * where one of its filterable relationships points at a type of the level below,
+     * which gives its fewest relationships and ends a cycle
+     *
+     * @param array<array-key, ResourceMetadata> $resources type => resource,
+     *                                                     every related type declared
+     *
+     * @return array<array-key, int<0, max>> type => relationships
+     */
+    private static function conditionDepthsOf(array $resources): array
+    {
+        $depths = [];
+
+        foreach ($resources as $resource) {
+            if ($resource->id->operators !== []) {
+                $depths[$resource->type] = 0;
+
+                continue;
+            }
+
+            foreach ($resource->attributes as $attribute) {
+                if ($attribute->operators !== []) {
+                    $depths[$resource->type] = 0;
+
+                    break;
+                }
+            }
+        }
+
+        $level = 0;
+
+        do {
+            $added = false;
+
+            foreach ($resources as $resource) {
+                if (array_key_exists($resource->type, $depths)) {
+                    continue;
+                }
+
+                foreach ($resource->relationships as $relationship) {
+                    if ($relationship->filterable && ($depths[$relationship->relatedType] ?? null) === $level) {
+                        $depths[$resource->type] = $level + 1;
+                        $added = true;
+
+                        break;
+                    }
+                }
+            }
+
+            ++$level;
+        } while ($added);
+
+        return $depths;
     }
 
     /**

@@ -6,12 +6,16 @@
          colors="true"
          failOnRisky="true"
          failOnWarning="true"
+         enforceTimeLimit="true"
+         defaultTimeLimit="10"
          beStrictAboutOutputDuringTests="true"
          displayDetailsOnPhpunitDeprecations="true"
          displayDetailsOnTestsThatTriggerDeprecations="true"
          displayDetailsOnTestsThatTriggerErrors="true"
          displayDetailsOnTestsThatTriggerNotices="true"
          displayDetailsOnTestsThatTriggerWarnings="true">
+    <!-- a test running past `defaultTimeLimit` seconds is aborted and, as risky, fails the run,
+         so a loop that never ends cannot hang the suite; aborting needs the pcntl extension -->
     <php>
         <!-- `tests/Unit` and the PHPStan rule tests of `tests/Architecture`
              together need more than the default 128M -->

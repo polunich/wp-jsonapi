@@ -53,6 +53,8 @@ use Polunich\WpJsonApi\Metadata\QueryParameterMetadata;
 use Polunich\WpJsonApi\Metadata\RelationshipUpdate;
 use Polunich\WpJsonApi\Metadata\ResourceMetadata;
 use Polunich\WpJsonApi\Metadata\ResourceRegistry;
+use Polunich\WpJsonApi\Metadata\RouteExclusion;
+use Polunich\WpJsonApi\Metadata\RouteOwner;
 use Polunich\WpJsonApi\Metadata\WriteRule;
 use Polunich\WpJsonApi\OpenApi\DocumentSchemaBuilder;
 use Polunich\WpJsonApi\OpenApi\ParameterBuilder;
@@ -215,6 +217,32 @@ final class ParameterBuilderTest extends TestCase
         self::assertFalse($sort['explode']);
         self::assertSame(
             ['id', '-id', 'name', '-name', 'views', '-views', 'owner.id', '-owner.id', 'owner.name', '-owner.name'],
+            self::at($sort['schema'], 'items', 'enum'),
+        );
+    }
+
+    /**
+     * `owner` declares `notSortable()`, `breeder` does not
+     */
+    public function testTheSortEnumLeavesOutThePathsThroughARelationshipThatDeclaresNotSortable(): void
+    {
+        $pets = Samples::resource(
+            'pets',
+            [Samples::attribute('name', null, true)],
+            [
+                Samples::toOne('owner', 'customers', sortable: false),
+                Samples::toOne('breeder', 'customers'),
+            ],
+            [Capability::CollectionReader],
+        );
+        $customers = Samples::resource('customers', [Samples::attribute('name', null, true)]);
+        $sort = self::parameter(
+            (new ParameterBuilder(self::api([$pets, $customers])))->parameters(OperationKind::FetchCollection, 'pets'),
+            'sort',
+        );
+
+        self::assertSame(
+            ['id', '-id', 'name', '-name', 'breeder.id', '-breeder.id', 'breeder.name', '-breeder.name'],
             self::at($sort['schema'], 'items', 'enum'),
         );
     }
@@ -524,7 +552,6 @@ final class ParameterBuilderTest extends TestCase
             ],
             array_keys($schemas),
         );
-        self::assertArrayHasKey('pets.filter', $schemas);
         self::assertSame(
             ['@and', '@or', '@not', 'name', 'views', 'owner', 'orders'],
             self::members($schemas['pets.filter'], 'properties'),
@@ -536,13 +563,31 @@ final class ParameterBuilderTest extends TestCase
         );
     }
 
+    public function testTheLogicalOperatorsNestTheFilterObjectTheyStandIn(): void
+    {
+        $object = (new ParameterBuilder(self::petstore()))->schemas()['pets.filter'];
+
+        self::assertSame(
+            [
+                '#/components/schemas/pets.filter',
+                '#/components/schemas/pets.filter',
+                '#/components/schemas/pets.filter',
+            ],
+            [
+                self::at($object, 'properties', '@and', 'items', '$ref'),
+                self::at($object, 'properties', '@or', 'items', '$ref'),
+                self::at($object, 'properties', '@not', '$ref'),
+            ],
+        );
+    }
+
     /**
      * the member of a relationship references the filter object of the related type,
      * which holds the relationships of that type in turn; no key of the schema holds a dot
      */
     public function testAConditionThroughARelationshipIsWrittenNestedWhateverTheIncludeDepth(): void
     {
-        $schemas = (new ParameterBuilder(self::petstore(2)))->schemas();
+        $schemas = (new ParameterBuilder(self::petstore(2, groomerOperators: ['@eq'])))->schemas();
 
         self::assertSame(
             ['@and', '@or', '@not', 'name', 'views', 'owner', 'orders'],
@@ -559,6 +604,292 @@ final class ParameterBuilderTest extends TestCase
         self::assertSame(
             '#/components/schemas/customers.name.condition',
             self::at($schemas['customers.filter'], 'properties', 'name', '$ref'),
+        );
+    }
+
+    /**
+     * `owner` declares `notFilterable()` though `customers` offer a condition
+     */
+    public function testTheFilterObjectLeavesOutARelationshipThatDeclaresNotFilterable(): void
+    {
+        $pets = Samples::resource(
+            'pets',
+            [Samples::attribute('name', null, false, ['@eq'])],
+            [Samples::toOne('owner', 'customers', filterable: false), Samples::toOne('breeder', 'customers')],
+            [Capability::CollectionReader],
+        );
+        $customers = Samples::resource('customers', [Samples::attribute('name', null, false, ['@eq'])]);
+        $schemas = (new ParameterBuilder(self::api([$pets, $customers])))->schemas();
+
+        self::assertSame(
+            ['@and', '@or', '@not', 'name', 'breeder'],
+            self::members($schemas['pets.filter'], 'properties'),
+        );
+    }
+
+    /**
+     * `groomers` declare no operator and no relationship, so `orders.groomer` reaches no condition
+     * and is no member; `groomers` keep an empty filter object, and their routes read no `filter`
+     */
+    public function testARelationshipToATypeThatOffersNoConditionIsNoMember(): void
+    {
+        $builder = new ParameterBuilder(self::petstore());
+        $schemas = $builder->schemas();
+
+        self::assertSame(['@and', '@or', '@not', 'address'], self::members($schemas['orders.filter'], 'properties'));
+        self::assertSame(['@and', '@or', '@not'], self::members($schemas['groomers.filter'], 'properties'));
+        self::assertNotContains(
+            'filter',
+            self::names($builder->parameters(OperationKind::FetchCollection, 'groomers')),
+        );
+    }
+
+    /**
+     * the condition of `pets.breeder` lies one relationship further, at `kennels.city`:
+     * the include depth 1 of `pets` stops short of it, the include depth 2 reaches it.
+     * `breeders` list `kennel` either way: at depth 1 no request filters them,
+     * so their object lists the members of their own include depth 1
+     *
+     * @param array<string, list<string>> $expected filter object => its members
+     */
+    #[DataProvider('depthsOfAChainOfRelationships')]
+    public function testTheFilterObjectListsARelationshipOnlyWhereSomeRequestReachesItsCondition(
+        int $maxIncludeDepth,
+        array $expected,
+    ): void {
+        $api = self::api([
+            Samples::resource(
+                'pets',
+                [Samples::attribute('name', null, false, ['@eq'])],
+                [Samples::toOne('breeder', 'breeders')],
+                [Capability::CollectionReader],
+                maxIncludeDepth: $maxIncludeDepth,
+            ),
+            Samples::resource('breeders', [], [Samples::toOne('kennel', 'kennels')]),
+            Samples::resource('kennels', [Samples::attribute('city', null, false, ['@eq'])]),
+        ]);
+
+        self::assertSame($expected, self::filterObjects((new ParameterBuilder($api))->schemas()));
+    }
+
+    /**
+     * @return iterable<string, array{int, array<string, list<string>>}>
+     */
+    public static function depthsOfAChainOfRelationships(): iterable
+    {
+        yield 'a depth that stops short of the condition' => [
+            1,
+            [
+                'pets.filter' => ['@and', '@or', '@not', 'name'],
+                'breeders.filter' => ['@and', '@or', '@not', 'kennel'],
+                'kennels.filter' => ['@and', '@or', '@not', 'city'],
+            ],
+        ];
+        yield 'a depth that reaches the condition' => [
+            2,
+            [
+                'pets.filter' => ['@and', '@or', '@not', 'name', 'breeder'],
+                'breeders.filter' => ['@and', '@or', '@not', 'kennel'],
+                'kennels.filter' => ['@and', '@or', '@not', 'city'],
+            ],
+        ];
+    }
+
+    /**
+     * `customers` are filtered at 1 on their own route and at 2 through `pets.owner`,
+     * and the condition of `customers.supplier` lies two relationships away, at `regions.name`:
+     * their one object lists `supplier`, while their filter parameter states a bound of 1
+     */
+    public function testTheFilterObjectOfATypeFilteredAtTwoDepthsListsTheMembersOfTheLargerOne(): void
+    {
+        $builder = new ParameterBuilder(self::api([
+            Samples::resource(
+                'pets',
+                [Samples::attribute('name', null, false, ['@eq'])],
+                [Samples::toOne('owner', 'customers')],
+                [Capability::CollectionReader],
+                maxIncludeDepth: 3,
+            ),
+            Samples::resource(
+                'customers',
+                [Samples::attribute('name', null, false, ['@eq'])],
+                [Samples::toOne('supplier', 'suppliers')],
+                [Capability::CollectionReader],
+            ),
+            Samples::resource('suppliers', [], [Samples::toOne('region', 'regions')]),
+            Samples::resource('regions', [Samples::attribute('name', null, false, ['@eq'])]),
+        ]));
+        $filter = self::parameter($builder->parameters(OperationKind::FetchCollection, 'customers'), 'filter');
+
+        self::assertSame(
+            [
+                'pets.filter' => ['@and', '@or', '@not', 'name', 'owner'],
+                'customers.filter' => ['@and', '@or', '@not', 'name', 'supplier'],
+                'suppliers.filter' => ['@and', '@or', '@not', 'region'],
+                'regions.filter' => ['@and', '@or', '@not', 'name'],
+            ],
+            self::filterObjects($builder->schemas()),
+        );
+        self::assertSame('#/components/schemas/customers.filter', self::at($filter['schema'], '$ref'));
+        self::assertStringContainsString('reaches at most 1 relationship deep', self::text($filter));
+    }
+
+    /**
+     * `pets` filter `customers` at 3, which filter `suppliers` at 2, one round of the walk each:
+     * at 2 the condition of `suppliers.warehouse` lies within reach, at `cities.name`,
+     * though the include depth 1 of `suppliers` stops short of it
+     */
+    public function testAFilterDepthCarriesOnThroughEveryRelationshipItReaches(): void
+    {
+        $schemas = (new ParameterBuilder(self::api([
+            Samples::resource(
+                'pets',
+                [Samples::attribute('name', null, false, ['@eq'])],
+                [Samples::toOne('owner', 'customers')],
+                [Capability::CollectionReader],
+                maxIncludeDepth: 4,
+            ),
+            Samples::resource('customers', [], [Samples::toOne('supplier', 'suppliers')]),
+            Samples::resource('suppliers', [], [Samples::toOne('warehouse', 'warehouses')]),
+            Samples::resource('warehouses', [], [Samples::toOne('city', 'cities')]),
+            Samples::resource('cities', [Samples::attribute('name', null, false, ['@eq'])]),
+        ])))->schemas();
+
+        self::assertSame(['@and', '@or', '@not', 'warehouse'], self::members($schemas['suppliers.filter'], 'properties'));
+    }
+
+    /**
+     * PHP keys an array by a string of digits as an integer,
+     * so the walk must read the members of such a type by its name, not its key
+     */
+    public function testATypeNamedByDigitsIsFilteredThroughARelationship(): void
+    {
+        $schemas = (new ParameterBuilder(self::api([
+            Samples::resource(
+                'pets',
+                [Samples::attribute('name', null, false, ['@eq'])],
+                [Samples::toOne('owner', '0')],
+                [Capability::CollectionReader],
+            ),
+            Samples::resource('0', [Samples::attribute('name', null, false, ['@eq'])]),
+        ])))->schemas();
+
+        self::assertSame('#/components/schemas/0.filter', self::at($schemas['pets.filter'], 'properties', 'owner', '$ref'));
+        self::assertSame(['@and', '@or', '@not', 'name'], self::members($schemas['0.filter'], 'properties'));
+    }
+
+    /**
+     * `pets.owner` leads to `customers` and `customers.favorite` back to `pets`:
+     * the depths fall by one along the cycle, so the rounds end
+     */
+    public function testTheFilterDepthsOfACycleOfRelationshipsEnd(): void
+    {
+        $schemas = (new ParameterBuilder(self::api([
+            Samples::resource(
+                'pets',
+                [Samples::attribute('name', null, false, ['@eq'])],
+                [Samples::toOne('owner', 'customers')],
+                [Capability::CollectionReader],
+                maxIncludeDepth: 2,
+            ),
+            Samples::resource(
+                'customers',
+                [Samples::attribute('name', null, false, ['@eq'])],
+                [Samples::toOne('favorite', 'pets')],
+            ),
+        ])))->schemas();
+
+        self::assertSame(
+            [
+                'pets.filter' => ['@and', '@or', '@not', 'name', 'owner'],
+                'customers.filter' => ['@and', '@or', '@not', 'name', 'favorite'],
+            ],
+            self::filterObjects($schemas),
+        );
+    }
+
+    /**
+     * the collection route of `pets` reads `filter` at their include depth 1;
+     * the related route of the to-many `pets.orders` reads it at the include depth 2 of `orders`,
+     * whose own collection route is excluded, so `orders` list `tag`;
+     * the to-one related route of `pets.owner` reads none, so `customers` are filtered at 0
+     * through `pets.owner` alone and leave out `badge`, though their include depth is 2.
+     * `vaults` bind no collection reader, so their collection route is not enabled;
+     * enabled, it would filter `customers` at 1 through `vaults.keeper`, listing `badge`
+     */
+    public function testARouteThatReadsTheFilterFiltersItsTypeAtTheIncludeDepthOfTheType(): void
+    {
+        $schemas = (new ParameterBuilder(self::api([
+            Samples::resource(
+                'pets',
+                [Samples::attribute('name', null, false, ['@eq'])],
+                [Samples::toOne('owner', 'customers'), Samples::toMany('orders', 'orders')],
+                [Capability::CollectionReader, Capability::RelatedLoader],
+            ),
+            Samples::resource(
+                'customers',
+                [Samples::attribute('name', null, false, ['@eq'])],
+                [Samples::toOne('badge', 'tags')],
+                maxIncludeDepth: 2,
+            ),
+            Samples::resource(
+                'orders',
+                [Samples::attribute('address', null, false, ['@eq'])],
+                [Samples::toOne('tag', 'tags')],
+                [Capability::CollectionReader],
+                excluded: RouteExclusion::except(RouteOwner::Resource, [OperationKind::FetchCollection], 'a type'),
+                maxIncludeDepth: 2,
+            ),
+            Samples::resource('tags', [Samples::attribute('label', null, false, ['@eq'])]),
+            Samples::resource(
+                'vaults',
+                [Samples::attribute('code', null, false, ['@eq'])],
+                [Samples::toOne('keeper', 'customers')],
+                maxIncludeDepth: 2,
+            ),
+        ])))->schemas();
+
+        self::assertSame(
+            [
+                'pets.filter' => ['@and', '@or', '@not', 'name', 'owner', 'orders'],
+                'customers.filter' => ['@and', '@or', '@not', 'name'],
+                'orders.filter' => ['@and', '@or', '@not', 'address', 'tag'],
+                'tags.filter' => ['@and', '@or', '@not', 'label'],
+                'vaults.filter' => ['@and', '@or', '@not', 'code', 'keeper'],
+            ],
+            self::filterObjects($schemas),
+        );
+    }
+
+    /**
+     * `pets` bind no collection reader, so only a page endpoint filters them,
+     * at their include depth 3, which reaches `customers.supplier` through `pets.owner`;
+     * without the endpoint `customers` list the members of their own include depth 1
+     */
+    public function testAnEndpointThatRespondsWithAPageFiltersItsTypeAtTheIncludeDepthOfTheType(): void
+    {
+        $resources = [
+            Samples::resource(
+                'pets',
+                [Samples::attribute('name', null, false, ['@eq'])],
+                [Samples::toOne('owner', 'customers')],
+                maxIncludeDepth: 3,
+            ),
+            Samples::resource(
+                'customers',
+                [Samples::attribute('name', null, false, ['@eq'])],
+                [Samples::toOne('supplier', 'suppliers')],
+            ),
+            Samples::resource('suppliers', [], [Samples::toOne('region', 'regions')]),
+            Samples::resource('regions', [Samples::attribute('name', null, false, ['@eq'])]),
+        ];
+        $without = (new ParameterBuilder(self::api($resources)))->schemas();
+        $with = (new ParameterBuilder(self::api($resources, endpoints: [Samples::pageEndpoint()])))->schemas();
+
+        self::assertSame(['@and', '@or', '@not', 'name'], self::members($without['customers.filter'], 'properties'));
+        self::assertSame(
+            ['@and', '@or', '@not', 'name', 'supplier'],
+            self::members($with['customers.filter'], 'properties'),
         );
     }
 
@@ -757,6 +1088,24 @@ final class ParameterBuilderTest extends TestCase
             ['filter', 'sort', ...self::PAGE, 'include', 'fields[pets]', 'fields[customers]', 'fields[orders]'],
             self::names((new ParameterBuilder(self::petstore()))->endpointParameters(Samples::pageEndpoint())),
         );
+    }
+
+    /**
+     * `orders` follow `pets` in the declaration, so the first type cannot pass for the page type
+     */
+    public function testAPageOfAnEndpointReadsTheFilterAndTheSortOfItsType(): void
+    {
+        $parameters = (new ParameterBuilder(self::petstore()))->endpointParameters(Samples::pageEndpoint('orders'));
+
+        self::assertSame(
+            '#/components/schemas/orders.filter',
+            self::at(self::parameter($parameters, 'filter')['schema'], '$ref'),
+        );
+        $sort = self::at(self::parameter($parameters, 'sort')['schema'], 'items', 'enum');
+
+        self::assertIsArray($sort);
+        self::assertContains('address', $sort);
+        self::assertNotContains('name', $sort);
     }
 
     public function testAPageOfAnEndpointTakesItsOwnDefaultSortAndPageSizes(): void
@@ -1058,9 +1407,14 @@ final class ParameterBuilderTest extends TestCase
         );
     }
 
+    /**
+     * @param list<string> $groomerOperators the operators of the name of a groomer;
+     *                                       without any, `groomers` offer no condition
+     */
     private static function petstore(
         int $maxIncludeDepth = 1,
         NamingPolicy $naming = NamingPolicy::SnakeCase,
+        array $groomerOperators = [],
     ): ApiMetadata {
         $pets = Samples::resource(
             'pets',
@@ -1133,7 +1487,7 @@ final class ParameterBuilderTest extends TestCase
             [Samples::toOne('groomer', 'groomers')],
             [Capability::CollectionReader, Capability::RelatedLoader],
         );
-        $groomers = Samples::resource('groomers', [Samples::attribute('name')]);
+        $groomers = Samples::resource('groomers', [Samples::attribute('name', null, false, $groomerOperators)]);
 
         return self::api([$pets, $customers, $orders, $groomers], $naming);
     }
@@ -1155,15 +1509,19 @@ final class ParameterBuilderTest extends TestCase
 
     /**
      * @param list<ResourceMetadata> $resources
+     * @param list<EndpointMetadata> $endpoints
      */
-    private static function api(array $resources, NamingPolicy $naming = NamingPolicy::SnakeCase): ApiMetadata
-    {
+    private static function api(
+        array $resources,
+        NamingPolicy $naming = NamingPolicy::SnakeCase,
+        array $endpoints = [],
+    ): ApiMetadata {
         return new ApiMetadata(
             'petstore',
             '1.0',
             'acme/v1',
             new ResourceRegistry($resources),
-            [],
+            $endpoints,
             [],
             Samples::operators([
                 OperatorMetadata::custom('@near', new StringCodec()),
@@ -1239,6 +1597,26 @@ final class ParameterBuilderTest extends TestCase
         }
 
         return $value;
+    }
+
+    /**
+     * the filter objects among the schemas with their members
+     *
+     * @param array<string, stdClass> $schemas
+     *
+     * @return array<string, list<string>> component key => members
+     */
+    private static function filterObjects(array $schemas): array
+    {
+        $objects = [];
+
+        foreach ($schemas as $name => $schema) {
+            if (str_ends_with($name, '.filter')) {
+                $objects[$name] = self::members($schema, 'properties');
+            }
+        }
+
+        return $objects;
     }
 
     /**

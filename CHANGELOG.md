@@ -7,6 +7,34 @@ versioning, and a breaking change is a change to the public API that README.md d
 
 ## [unreleased]
 
+## [1.2.0] - 2026-12-13
+
+### added
+
+- `notFilterable()` of `Declaration\Relationship` closes the filter through a relationship:
+  a request that names it gets 400 `unsupported_filter_field`,
+  and the contract leaves it out of the filter object of the type.
+- `notSortable()` of `Declaration\ToOne` closes the sort through a to-one relationship:
+  a sort path through it gets 400 `unsupported_sort`, the `sort` enum leaves it out,
+  and a default sort through it fails the API build.
+  without either call a relationship opens its filter and its sort as before.
+
+### fixed
+
+- a relationship through which no filter condition lies within the include depth is no member
+  of the filter object: its related type declares operators for neither its id nor an attribute,
+  and reaches no such condition through its own relationships in the relationships left.
+  the contract listed the member though every request that named it got 400;
+  such a request still gets 400, now with the relationship as its `source.parameter`.
+  the filter object of a type lists the members of the largest depth some request filters
+  the type with, and the object of a type no request filters those of its include depth;
+  every type keeps its filter object and its condition schemas under the keys of 1.1.0.
+- the first example of `README.md` declares `notSortable()` on the owner of a pet,
+  since its store cannot order by the owner; `sort=owner.id` reached the store
+  and built an `ORDER BY` without a column.
+- after these fixes a plugin writes its committed contract again with `openapi build`,
+  which `openapi check` otherwise reports as differing.
+
 ## [1.1.0] - 2026-12-03
 
 ### added
@@ -86,6 +114,7 @@ versioning, and a breaking change is a change to the public API that README.md d
 - the contract command line, `vendor/bin/wp-jsonapi openapi build` and `check`, and PHPUnit
   assertions that validate a response against the committed contract.
 
-[unreleased]: https://github.com/polunich/wp-jsonapi/compare/v1.1.0...HEAD
+[unreleased]: https://github.com/polunich/wp-jsonapi/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/polunich/wp-jsonapi/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/polunich/wp-jsonapi/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/polunich/wp-jsonapi/releases/tag/v1.0.0

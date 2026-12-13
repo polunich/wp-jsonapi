@@ -179,6 +179,22 @@ final class ResponseDocumentsTest extends TestCase
         yield 'a page size above the maximum' => ['GET', '/pets', ['page' => ['size' => '1000']], [], '', 400];
         yield 'an unknown query parameter' => ['GET', '/pets', ['unknown' => '1'], [], '', 400];
         yield 'an unsortable field' => ['GET', '/pets', ['sort' => 'description'], [], '', 400];
+        yield 'a filter through a relationship that declares notFilterable()' => [
+            'GET',
+            '/pets',
+            ['filter' => ['orders' => ['customer' => ['name' => ['@eq' => 'Ada Lovelace']]]]],
+            [],
+            '',
+            400,
+        ];
+        yield 'a sort through a relationship that declares notSortable()' => [
+            'GET',
+            '/pets/1/orders',
+            ['sort' => 'customer.name'],
+            [],
+            '',
+            400,
+        ];
         yield 'an Accept the route cannot respond to' => [
             'GET',
             '/pets',

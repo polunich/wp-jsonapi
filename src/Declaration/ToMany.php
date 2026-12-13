@@ -134,6 +134,14 @@ final class ToMany extends Relationship
             $updates[] = RelationshipUpdate::Remove;
         }
 
-        return $this->metadata(Cardinality::ToMany, null, false, $updates, $this->defaultSort, $this->paginationPolicy);
+        return $this->metadata(
+            Cardinality::ToMany,
+            relatedId: null,
+            nullable: false,
+            sortable: false,
+            updates: $updates,
+            defaultSort: $this->defaultSort,
+            paginationPolicy: $this->paginationPolicy,
+        );
     }
 }

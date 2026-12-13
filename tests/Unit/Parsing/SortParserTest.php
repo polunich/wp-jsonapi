@@ -172,6 +172,8 @@ final class SortParserTest extends TestCase
             'the id behind two relationships' => ['owner.trainer.id', 'owner.trainer.id'],
             'the id behind a to-many relationship' => ['orders.id', 'orders.id'],
             'an attribute of the related type that is not sortable' => ['owner.bio', 'owner.bio'],
+            'an attribute through a relationship that declares notSortable()' => ['vet.name', 'vet.name'],
+            'the id through a relationship that declares notSortable()' => ['-vet.id', 'vet.id'],
             'a path of two relationship segments' => ['owner.trainer.name', 'owner.trainer.name'],
             'a path of two relationship segments whose first is to-many' => [
                 'orders.customer.name',
@@ -323,7 +325,8 @@ final class SortParserTest extends TestCase
     }
 
     /**
-     * `owner` is never empty, `breeder` may be; `breed` and `nickname` may be null.
+     * `owner` is never empty, `breeder` may be; `vet` is never empty and declares `notSortable()`;
+     * `breed` and `nickname` may be null.
      * `trainer` leads from `customers` back to `customers` and is never empty,
      * so `owner.trainer.name` fails on its depth alone, and paths of any depth exist
      */
@@ -346,6 +349,7 @@ final class SortParserTest extends TestCase
                 Samples::toOne('owner', 'customers', nullable: false),
                 Samples::toOne('breeder', 'customers'),
                 Samples::toMany('orders', 'orders', includable: false),
+                Samples::toOne('vet', 'customers', nullable: false, sortable: false),
             ],
             capabilities: [Capability::CollectionReader],
         );

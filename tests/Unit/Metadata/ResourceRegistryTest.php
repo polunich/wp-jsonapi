@@ -184,10 +184,10 @@ final class ResourceRegistryTest extends TestCase
         yield 'includedTypes' => ['includedTypes', [['type', 'string'], ['relationship', '?string']], 'array'];
         yield 'filterMember' => [
             'filterMember',
-            [['type', 'string'], ['name', 'string']],
+            [['type', 'string'], ['name', 'string'], ['depth', 'int']],
             '?' . FilterMember::class,
         ];
-        yield 'filterMembers' => ['filterMembers', [['type', 'string']], 'array'];
+        yield 'filterMembers' => ['filterMembers', [['type', 'string'], ['depth', 'int']], 'array'];
     }
 
     public function testKeepsTheResourcesInDeclarationOrder(): void
@@ -1370,7 +1370,7 @@ final class ResourceRegistryTest extends TestCase
         ?string $attribute,
         ?string $relationship,
     ): void {
-        $resolved = self::shopRegistry()->filterMember($type, $name);
+        $resolved = self::shopRegistry()->filterMember($type, $name, 1);
 
         self::assertNotNull($resolved);
         self::assertSame($name, $resolved->name);
@@ -1394,7 +1394,7 @@ final class ResourceRegistryTest extends TestCase
     #[DataProvider('unresolvedFilterMembers')]
     public function testRefusesANameThatIsNoFilterMember(string $type, string $name): void
     {
-        self::assertNull(self::shopRegistry()->filterMember($type, $name));
+        self::assertNull(self::shopRegistry()->filterMember($type, $name, 1));
     }
 
     /**
@@ -1418,7 +1418,7 @@ final class ResourceRegistryTest extends TestCase
                 static function (FilterMember $member): string {
                     return $member->name;
                 },
-                self::shopRegistry()->filterMembers($type),
+                self::shopRegistry()->filterMembers($type, 1),
             );
         };
 
@@ -1426,15 +1426,168 @@ final class ResourceRegistryTest extends TestCase
         self::assertSame(['id', 'name', 'trainer', 'badge'], $names('customers'));
     }
 
+    public function testNoRelationshipIsAFilterMemberWhereNoRelationshipIsLeftToRunThrough(): void
+    {
+        $names = array_map(
+            static function (FilterMember $member): string {
+                return $member->name;
+            },
+            self::shopRegistry()->filterMembers('customers', 0),
+        );
+
+        self::assertSame(['id', 'name'], $names);
+        self::assertNull(self::shopRegistry()->filterMember('customers', 'trainer', 0));
+    }
+
     public function testEveryListedFilterMemberResolvesToWhatTheListCarries(): void
     {
         $registry = self::shopRegistry();
 
         foreach (['pets', 'customers', 'orders', 'tags'] as $type) {
-            foreach ($registry->filterMembers($type) as $listed) {
-                self::assertEquals($listed, $registry->filterMember($type, $listed->name));
+            foreach ($registry->filterMembers($type, 1) as $listed) {
+                self::assertEquals($listed, $registry->filterMember($type, $listed->name, 1));
             }
         }
+    }
+
+    /**
+     * see `conditionRegistry()` for the shape each case relies on
+     */
+    #[DataProvider('relationshipFilterMembers')]
+    public function testARelationshipIsAFilterMemberWhereItIsFilterableAndAConditionLiesWithinTheDepth(
+        string $type,
+        string $name,
+        int $depth,
+        bool $member,
+    ): void {
+        self::assertSame($member, self::conditionRegistry()->filterMember($type, $name, $depth) !== null);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, int, bool}>
+     */
+    public static function relationshipFilterMembers(): iterable
+    {
+        yield 'a relationship that declares notFilterable()' => ['pets', 'owner', 3, false];
+        yield 'a relationship to a type that offers no condition, which points back at itself' => [
+            'pets',
+            'groomer',
+            3,
+            false,
+        ];
+        yield 'the relationship of a type to itself where neither offers a condition' => [
+            'groomers',
+            'mentor',
+            3,
+            false,
+        ];
+        yield 'a relationship whose condition lies one relationship further, at a depth that reaches it' => [
+            'pets',
+            'breeder',
+            2,
+            true,
+        ];
+        yield 'a relationship whose condition lies one relationship further, at a depth that stops short of it' => [
+            'pets',
+            'breeder',
+            1,
+            false,
+        ];
+        yield 'a relationship to a type whose only way to a condition declares notFilterable()' => [
+            'pets',
+            'vet',
+            3,
+            false,
+        ];
+        yield 'a relationship whose condition lies two relationships further, at a depth that reaches it' => [
+            'pets',
+            'shelter',
+            3,
+            true,
+        ];
+        yield 'a relationship whose condition lies two relationships further, at a depth that stops short of it' => [
+            'pets',
+            'shelter',
+            2,
+            false,
+        ];
+    }
+
+    public function testListsOnlyTheRelationshipsThroughWhichAFilterReachesAConditionWithinTheDepth(): void
+    {
+        $registry = self::conditionRegistry();
+        $names = static function (string $type, int $depth) use ($registry): array {
+            return array_map(
+                static function (FilterMember $member): string {
+                    return $member->name;
+                },
+                $registry->filterMembers($type, $depth),
+            );
+        };
+
+        self::assertSame(['name', 'breeder', 'shelter'], $names('pets', 3));
+        self::assertSame(['name', 'breeder'], $names('pets', 2));
+        self::assertSame(['name'], $names('pets', 1));
+        self::assertSame(['kennel'], $names('breeders', 1));
+        self::assertSame([], $names('groomers', 3));
+        self::assertSame([], $names('vets', 3));
+    }
+
+    #[DataProvider('pathsThroughARelationshipThatIsNotSortable')]
+    public function testRefusesASortPathThroughARelationshipThatDeclaresNotSortable(string $path): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(sprintf(
+            'sort path "%s" runs through relationship "owner" of type "pets", which declares notSortable(), and a'
+            . ' sort path runs through sortable relationships alone',
+            $path,
+        ));
+
+        self::notSortableRegistry()->sortPath('pets', FieldPath::fromString($path));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function pathsThroughARelationshipThatIsNotSortable(): iterable
+    {
+        yield 'an attribute' => ['owner.name'];
+        yield 'the id' => ['owner.id'];
+    }
+
+    public function testListsNoSortPathThroughARelationshipThatDeclaresNotSortable(): void
+    {
+        self::assertSame(
+            ['id', 'name', 'breeder.id', 'breeder.name'],
+            array_map(
+                static function (SortPath $path): string {
+                    return $path->path->toString();
+                },
+                self::notSortableRegistry()->sortPaths('pets'),
+            ),
+        );
+    }
+
+    public function testRefusesADefaultSortOfATypeThroughARelationshipThatDeclaresNotSortable(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'the default sort of type "pets": sort path "owner.name" runs through relationship "owner" of type'
+            . ' "pets", which declares notSortable()',
+        );
+
+        self::notSortableRegistry(petsSort: Sort::fromString('owner.name'));
+    }
+
+    public function testRefusesADefaultSortOfAToManyRelationshipThroughARelationshipThatDeclaresNotSortable(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'the default sort of relationship "orders" of type "pets": sort path "customer.name" runs through'
+            . ' relationship "customer" of type "orders", which declares notSortable()',
+        );
+
+        self::notSortableRegistry(ordersSort: Sort::fromString('customer.name'));
     }
 
     private static function except(OperationKind $kind): RouteExclusion
@@ -1560,6 +1713,68 @@ final class ResourceRegistryTest extends TestCase
             Samples::resource(
                 'tags',
                 attributes: [Samples::attribute('label', operators: ['eq'])],
+                capabilities: [Capability::CollectionReader],
+            ),
+        ]);
+    }
+
+    /**
+     * `pets.owner` declares `notFilterable()` though `customers` offer a condition;
+     * `groomers` declare no operator, and their one relationship, `mentor`, points back at them;
+     * `breeders` declare no operator, and offer a condition through `kennel` to `kennels`;
+     * `vets` declare no operator, and their one relationship, to `kennels`, is `notFilterable()`;
+     * `shelters` declare no operator and reach a condition through `breeder` in two relationships;
+     * declared before `breeders`, they are missed by one pass in declaration order
+     */
+    private static function conditionRegistry(): ResourceRegistry
+    {
+        return new ResourceRegistry([
+            Samples::resource(
+                'pets',
+                attributes: [Samples::attribute('name', operators: ['eq'])],
+                relationships: [
+                    Samples::toOne('owner', 'customers', filterable: false),
+                    Samples::toOne('groomer', 'groomers'),
+                    Samples::toOne('breeder', 'breeders'),
+                    Samples::toOne('vet', 'vets'),
+                    Samples::toOne('shelter', 'shelters'),
+                ],
+            ),
+            Samples::resource('shelters', relationships: [Samples::toOne('breeder', 'breeders')]),
+            Samples::resource('customers', attributes: [Samples::attribute('name', operators: ['eq'])]),
+            Samples::resource(
+                'groomers',
+                attributes: [Samples::attribute('name')],
+                relationships: [Samples::toOne('mentor', 'groomers')],
+            ),
+            Samples::resource('breeders', relationships: [Samples::toOne('kennel', 'kennels')]),
+            Samples::resource('kennels', attributes: [Samples::attribute('city', operators: ['eq'])]),
+            Samples::resource('vets', relationships: [Samples::toOne('clinic', 'kennels', filterable: false)]),
+        ]);
+    }
+
+    /**
+     * `pets.owner` and `orders.customer` declare `notSortable()`, `pets.breeder` does not;
+     * every to-one relationship is never empty, so a default sort fails on `notSortable()` alone
+     */
+    private static function notSortableRegistry(?Sort $petsSort = null, ?Sort $ordersSort = null): ResourceRegistry
+    {
+        return new ResourceRegistry([
+            Samples::resource(
+                'pets',
+                attributes: [Samples::attribute('name', sortable: true)],
+                relationships: [
+                    Samples::toOne('owner', 'customers', nullable: false, sortable: false),
+                    Samples::toOne('breeder', 'customers', nullable: false),
+                    Samples::toMany('orders', 'orders', defaultSort: $ordersSort),
+                ],
+                capabilities: [Capability::CollectionReader, Capability::RelatedLoader],
+                defaultSort: $petsSort,
+            ),
+            Samples::resource('customers', attributes: [Samples::attribute('name', sortable: true)]),
+            Samples::resource(
+                'orders',
+                relationships: [Samples::toOne('customer', 'customers', nullable: false, sortable: false)],
                 capabilities: [Capability::CollectionReader],
             ),
         ]);

@@ -133,6 +133,8 @@ final class Samples
         array $queryParameters = [],
         array $securitySchemes = [],
         array $errorResponses = [],
+        bool $filterable = true,
+        bool $sortable = true,
     ): RelationshipMetadata {
         $excluded ??= RouteExclusion::none(RouteOwner::Relationship);
 
@@ -146,6 +148,8 @@ final class Samples
             $nullable,
             $linkageAlwaysPresent ?? ($readsRelatedId || $excluded->excludesAll()),
             true,
+            $filterable,
+            $sortable,
             $updates,
             $excluded,
             $writeRule ?? ($nullable ? WriteRule::readOnly() : new WriteRule(true, true, true)),
@@ -178,6 +182,7 @@ final class Samples
         array $queryParameters = [],
         array $securitySchemes = [],
         array $errorResponses = [],
+        bool $filterable = true,
     ): RelationshipMetadata {
         return new RelationshipMetadata(
             $name,
@@ -187,6 +192,8 @@ final class Samples
             false,
             $linkageAlwaysPresent,
             $includable,
+            $filterable,
+            false,
             $updates,
             $excluded ?? RouteExclusion::none(RouteOwner::Relationship),
             $writeRule ?? WriteRule::readOnly(),

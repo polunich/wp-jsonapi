@@ -31,11 +31,14 @@ use Polunich\WpJsonApi\Metadata\ApiMetadata;
 use Polunich\WpJsonApi\Metadata\AttributeMetadata;
 use Polunich\WpJsonApi\Metadata\Endpoint\ResponseShapeKind;
 use Polunich\WpJsonApi\Metadata\EndpointMetadata;
+use Polunich\WpJsonApi\Metadata\EndpointRoute;
 use Polunich\WpJsonApi\Metadata\LanguageSourceMetadata;
+use Polunich\WpJsonApi\Metadata\OperationRoute;
 use Polunich\WpJsonApi\Metadata\PaginationPolicy;
 use Polunich\WpJsonApi\Metadata\QueryParameterMetadata;
 use Polunich\WpJsonApi\Metadata\RelationshipMetadata;
 use Polunich\WpJsonApi\Metadata\ResourceMetadata;
+use Polunich\WpJsonApi\Metadata\Route;
 use Polunich\WpJsonApi\Metadata\RouteQuery;
 use Polunich\WpJsonApi\Metadata\SortPath;
 use Polunich\WpJsonApi\Operation\OperationKind;
@@ -58,6 +61,9 @@ use stdClass;
  * the filter parameter references a component schema:
  * logical operators and relationship conditions nest filter objects,
  * a recursion no finite inline schema can write.
+ * one filter object per type serves every route and relationship that reaches the type,
+ * listing the members of the deepest; a shallower route may refuse some of them,
+ * and the description of its filter parameter states its bound.
  *
  * each language source is one entry of `components.parameters`, which every operation references
  *
@@ -146,18 +152,7 @@ final readonly class ParameterBuilder
             $parameters[] = self::declaredQueryParameter($metadata, sprintf('the endpoint "%s"', $endpoint->name));
         }
 
-        $type = $endpoint->pageType();
-
-        if ($type !== null) {
-            $resource = $this->api->resources->get($type);
-            $parameters = [
-                ...$parameters,
-                ...$this->filterParameters($resource),
-                ...$this->sortParameters($resource, $this->api->resources->endpointDefaultSort($endpoint), 'endpoint'),
-                ...$this->pageParameters($this->api->resources->endpointPaginationPolicy($endpoint)),
-            ];
-        }
-
+        $parameters = [...$parameters, ...$this->collectionReadingParameters($endpoint, $route)];
         $root = $endpoint->includeRoot();
         $types = [];
 
@@ -305,17 +300,22 @@ final readonly class ParameterBuilder
     }
 
     /**
-     * every type gets a filter object, whatever its own routes read:
-     * a relationship condition of another type references it
+     * every type gets a filter object, referenced or not, so its key never depends on the routes.
+     * it lists the members of the largest depth `filterDepths()` finds for the type,
+     * or of `Metadata\ResourceRegistry::filterDepth()` where no request filters the type
      *
      * @return array<string, stdClass>
      */
     public function schemas(): array
     {
         $schemas = [];
+        $depths = $this->filterDepths();
 
         foreach ($this->api->resources->all() as $resource) {
-            $schemas[self::filterName($resource->type)] = $this->filterSchema($resource);
+            $schemas[self::filterName($resource->type)] = $this->filterSchema(
+                $resource,
+                $depths[$resource->type] ?? $this->api->resources->filterDepth($resource->type),
+            );
 
             if ($resource->id->operators !== []) {
                 $schemas[self::conditionName($resource->type, FieldPath::id()->name())] = $this->conditionSchema(
@@ -340,6 +340,170 @@ final readonly class ParameterBuilder
     }
 
     /**
+     * the largest depth a request filters each type with, for every type some request filters:
+     * a route reading `filter` starts at `Metadata\ResourceRegistry::filterDepth()` of its type,
+     * and a relationship member hands its related type one relationship less.
+     * depths only grow and never exceed the largest include depth, so the rounds end
+     *
+     * @return array<array-key, int> type => depth
+     *
+     * @throws OutOfBoundsException when a type is not declared,
+     *                              which the registry has refused already
+     */
+    private function filterDepths(): array
+    {
+        $resources = $this->api->resources;
+        $depths = [];
+
+        foreach ($this->api->routes->all() as $route) {
+            $type = $this->api->routes->enables($route) ? $this->filteredType($route) : null;
+
+            if ($type !== null) {
+                self::enter($depths, $type, $resources->filterDepth($type));
+            }
+        }
+
+        do {
+            $raised = false;
+
+            foreach ($depths as $type => $depth) {
+                foreach ($resources->filterMembers((string) $type, $depth) as $member) {
+                    if ($member->relationship !== null) {
+                        $raised = self::enter($depths, $member->relationship->relatedType, $depth - 1) || $raised;
+                    }
+                }
+            }
+        } while ($raised);
+
+        return $depths;
+    }
+
+    /**
+     * keeps the larger of the depth held and the depth given
+     *
+     * @param array<array-key, int> $depths type => depth
+     *
+     * @param-out array<array-key, int> $depths
+     *
+     * @return bool whether the depth of the type grew
+     */
+    private static function enter(array &$depths, string $type, int $depth): bool
+    {
+        if (($depths[$type] ?? -1) >= $depth) {
+            return false;
+        }
+
+        $depths[$type] = $depth;
+
+        return true;
+    }
+
+    /**
+     * the type whose filter the route reads at the top, null for a route that reads no `filter`:
+     * the families of `Metadata\RouteQuery` decide, as they decide the parameters of the operation
+     *
+     * @throws OutOfBoundsException when the type or the relationship is not declared,
+     *                              which the route table has refused already
+     */
+    private function filteredType(Route $route): ?string
+    {
+        if ($route instanceof EndpointRoute) {
+            return in_array(ParameterFamily::Filter, RouteQuery::ofEndpoint($route->endpoint)->families, true)
+                ? $route->endpoint->pageType()
+                : null;
+        }
+
+        if (!$route instanceof OperationRoute) {
+            return null;
+        }
+
+        $families = RouteQuery::ofKind(
+            $route->operationKind,
+            $route->type,
+            $route->relationship,
+            $this->api->resources,
+        )->families;
+
+        if (!in_array(ParameterFamily::Filter, $families, true)) {
+            return null;
+        }
+
+        return self::primaryType(
+            $route->operationKind,
+            $route->type,
+            $route->relationship === null
+                ? null
+                : $this->api->resources->relationshipOf($route->type, $route->relationship),
+        );
+    }
+
+    /**
+     * the type whose resources the route reads or writes:
+     * on a related route the related type, otherwise the type of the route
+     *
+     * @param ?RelationshipMetadata $relationship given exactly for a related
+     *                                            or a relationship route
+     *
+     * @throws LogicException when a related route comes without its relationship
+     */
+    private static function primaryType(
+        OperationKind $kind,
+        string $type,
+        ?RelationshipMetadata $relationship,
+    ): string {
+        return $kind === OperationKind::FetchRelated ? self::declared($relationship, $kind)->relatedType : $type;
+    }
+
+    /**
+     * the `filter`, `sort` and `page` parameters of the page the endpoint responds with,
+     * in the order of its families; `include` and `fields` fall to the caller
+     *
+     * @return list<array<string, mixed>>
+     *
+     * @throws OutOfBoundsException when the type of the page is not declared
+     * @throws LogicException       when the families hold a family of a page
+     *                              and the endpoint responds with none
+     */
+    private function collectionReadingParameters(EndpointMetadata $endpoint, RouteQuery $route): array
+    {
+        $parameters = [];
+
+        foreach ($route->families as $family) {
+            $parameters = [...$parameters, ...match ($family) {
+                ParameterFamily::Filter => $this->filterParameters($this->pageOf($endpoint)),
+                ParameterFamily::Sort => $this->sortParameters(
+                    $this->pageOf($endpoint),
+                    $this->api->resources->endpointDefaultSort($endpoint),
+                    'endpoint',
+                ),
+                ParameterFamily::Page => $this->pageParameters(
+                    $this->api->resources->endpointPaginationPolicy($endpoint),
+                ),
+                ParameterFamily::Include, ParameterFamily::Fields => [],
+            }];
+        }
+
+        return $parameters;
+    }
+
+    /**
+     * the type of the page the endpoint responds with;
+     * `Metadata\ParameterFamilies` gives the families of a page to such an endpoint alone
+     *
+     * @throws OutOfBoundsException when the type of the page is not declared
+     * @throws LogicException       when the endpoint responds with no page
+     */
+    private function pageOf(EndpointMetadata $endpoint): ResourceMetadata
+    {
+        $type = $endpoint->pageType() ?? throw new LogicException(sprintf(
+            'the endpoint "%s" responds with no page, and only a page reads filter, sort and page',
+            $endpoint->name,
+        ));
+
+        return $this->api->resources->get($type);
+    }
+
+    /**
      * a related route reads what the collection of the related type reads,
      * with the page and the default sort of the relationship.
      * a relationship route writes its include and fields paths from the declaring type.
@@ -356,9 +520,7 @@ final readonly class ParameterBuilder
         ResourceMetadata $resource,
         ?RelationshipMetadata $relationship,
     ): array {
-        $primary = $kind === OperationKind::FetchRelated
-            ? $this->api->resources->get(self::declared($relationship, $kind)->relatedType)
-            : $resource;
+        $primary = $this->api->resources->get(self::primaryType($kind, $resource->type, $relationship));
         $relationshipRoute = $kind->targetsRelationship() && $kind !== OperationKind::FetchRelated;
 
         return match ($family) {
@@ -409,7 +571,9 @@ final readonly class ParameterBuilder
      */
     private function filterParameters(ResourceMetadata $resource): array
     {
-        if ($this->api->resources->filterMembers($resource->type) === []) {
+        $depth = $this->api->resources->filterDepth($resource->type);
+
+        if ($this->api->resources->filterMembers($resource->type, $depth) === []) {
             return [];
         }
 
@@ -419,8 +583,8 @@ final readonly class ParameterBuilder
             'description' => 'the conditions the collection is filtered by. ' . self::NESTING
                 . sprintf(
                     '. a relationship condition reaches at most %d %s deep',
-                    $resource->maxIncludeDepth,
-                    $resource->maxIncludeDepth === 1 ? 'relationship' : 'relationships',
+                    $depth,
+                    $depth === 1 ? 'relationship' : 'relationships',
                 ),
             'style' => 'deepObject',
             'explode' => true,
@@ -617,8 +781,10 @@ final readonly class ParameterBuilder
      * a condition through a relationship is written nested, `filter[owner][name]`:
      * the member of the relationship references the filter object of the related type,
      * so the schema writes no depth, which the server bounds by the include depth
+     *
+     * @param int $depth the depth `schemas()` gives the type, whose members the object lists
      */
-    private function filterSchema(ResourceMetadata $resource): stdClass
+    private function filterSchema(ResourceMetadata $resource, int $depth): stdClass
     {
         $name = self::filterName($resource->type);
         $properties = [
@@ -627,7 +793,7 @@ final readonly class ParameterBuilder
             Operators::NOT => DocumentSchemaBuilder::reference($name),
         ];
 
-        foreach ($this->api->resources->filterMembers($resource->type) as $member) {
+        foreach ($this->api->resources->filterMembers($resource->type, $depth) as $member) {
             $properties[$member->name] = DocumentSchemaBuilder::reference($member->relationship === null
                 ? self::conditionName($resource->type, $member->name)
                 : self::filterName($member->relationship->relatedType));

@@ -57,6 +57,13 @@ final class ToOneTest extends TestCase
             return $pet->ownerId;
         }));
         self::assertSame($relationship, $relationship->notNullable());
+        self::assertSame($relationship, $relationship->notSortable());
+    }
+
+    public function testASortPathMayRunThroughTheRelationshipUntilTheDeclarationSaysNotSortable(): void
+    {
+        self::assertTrue(ToOne::make('owner', 'customers')->build()->sortable);
+        self::assertFalse(ToOne::make('owner', 'customers')->notSortable()->build()->sortable);
     }
 
     public function testCarriesWhatTheDeclarationStates(): void

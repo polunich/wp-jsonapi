@@ -55,6 +55,8 @@ abstract class Relationship
 
     private bool $includable = true;
 
+    private bool $filterable = true;
+
     private ?RouteExclusion $excluded = null;
 
     private bool $replaceable = false;
@@ -103,6 +105,18 @@ abstract class Relationship
     public function notIncludable(): static
     {
         $this->includable = false;
+
+        return $this;
+    }
+
+    /**
+     * closes `filter` through the relationship: naming it gets 400 `unsupported_filter_field`,
+     * and the contract leaves it out of the filter object.
+     * a relationship of another type whose every condition lies behind this one closes as well
+     */
+    public function notFilterable(): static
+    {
+        $this->filterable = false;
 
         return $this;
     }
@@ -325,7 +339,8 @@ abstract class Relationship
     /**
      * the relationship with what its cardinality adds; replace comes first among the updates
      *
-     * @param list<RelationshipUpdate> $updates the updates beside replace
+     * @param bool                     $sortable whether a sort path may run through it
+     * @param list<RelationshipUpdate> $updates  the updates beside replace
      *
      * @throws InvalidArgumentException when `RelationshipMetadata` or `WriteRule` refuses it
      *
@@ -335,6 +350,7 @@ abstract class Relationship
         Cardinality $cardinality,
         ?Closure $relatedId,
         bool $nullable,
+        bool $sortable,
         array $updates,
         ?Sort $defaultSort,
         ?PaginationPolicy $paginationPolicy,
@@ -349,6 +365,8 @@ abstract class Relationship
             $nullable,
             $this->linkageAlwaysPresent || $excluded->excludesAll(),
             $this->includable,
+            $this->filterable,
+            $sortable,
             $this->replaceable ? [RelationshipUpdate::Replace, ...$updates] : $updates,
             $excluded,
             new WriteRule($this->creatable, $this->updatable, $this->required),

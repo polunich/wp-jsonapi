@@ -90,7 +90,8 @@ final class PetstoreApi
                         ToOne::make('owner', 'customers')
                             ->relatedId(static function (Pet $pet): ?string {
                                 return $pet->ownerId;
-                            }),
+                            })
+                            ->notSortable(),
                     )
                     ->reader($pets)
                     ->loader($pets)
@@ -618,11 +619,12 @@ filter[name][@not][@eq]=Rex
 ### relationships
 
 `ToOne::make(name, relatedType)` and `ToMany::make(name, relatedType)` declare a relationship. both
-take `creatable()`, `updatable()`, `required()`, `notIncludable()`, `replaceable()`,
+take `creatable()`, `updatable()`, `required()`, `notIncludable()`, `notFilterable()`, `replaceable()`,
 `linkageAlwaysPresent()`, `description()` and `deprecated()`.
 
 - `ToOne::relatedId(Closure)` reads the related id from the record, so the linkage is rendered
-  without a store; `notNullable()` refuses a null linkage and needs `required()`;
+  without a store; `notNullable()` refuses a null linkage and needs `required()`; `notSortable()` keeps
+  every sort path out of the relationship;
 - `ToMany::addable()` and `removable()` enable `POST` and `DELETE` on the relationship route,
   `defaultSort(string)` orders its linkage and its routes, and `pagination()` sets its page sizes; the
   linkage of a document holds at most the default page size, with pagination links to the rest.
@@ -643,8 +645,16 @@ take `creatable()`, `updatable()`, `required()`, `notIncludable()`, `replaceable
   (see [exception mappers](#exception-mappers)).
 
 a relationship name opens a filter on the related type,
-`filter[owner][name][@eq]=Ada`, as deep as the include depth, and a sort may run through one to-one
-relationship, to a sortable attribute or to the id, `sort=owner.name` or `sort=owner.id`.
+`filter[owner][name][@eq]=Ada`, as deep as the include depth of the type the filter starts at, where a
+condition lies within that depth: the related type declares operators for its id or an attribute, or
+reaches such a condition through a relationship of its own in the relationships left. the contract
+writes one filter object per type, which every route and every relationship to the type references:
+it lists a relationship wherever some request reaches a condition through it, and the filter parameter
+of each route states how many relationships deep its conditions reach.
+a sort may run through one to-one relationship, to a sortable attribute or to the id,
+`sort=owner.name` or `sort=owner.id`. `notFilterable()` closes the filter through a
+relationship and `notSortable()` the sort: a request that names them gets 400, the contract lists
+neither, and a default sort through a relationship that is not sortable fails the build.
 
 ### query parameters of the routes
 

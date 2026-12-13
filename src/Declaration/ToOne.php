@@ -38,6 +38,8 @@ final class ToOne extends Relationship
 
     private bool $nullable = true;
 
+    private bool $sortable = true;
+
     public static function make(string $name, string $relatedType): self
     {
         return new self($name, $relatedType);
@@ -78,11 +80,31 @@ final class ToOne extends Relationship
     }
 
     /**
+     * closes every sort path through the relationship, such as `owner.name`:
+     * a request that sorts by one gets 400 `unsupported_sort`, the `sort` enum leaves it out,
+     * and a default sort that names one fails the API build
+     */
+    public function notSortable(): self
+    {
+        $this->sortable = false;
+
+        return $this;
+    }
+
+    /**
      * @internal
      */
     #[Override]
     public function build(): RelationshipMetadata
     {
-        return $this->metadata(Cardinality::ToOne, $this->relatedId, $this->nullable, [], null, null);
+        return $this->metadata(
+            Cardinality::ToOne,
+            relatedId: $this->relatedId,
+            nullable: $this->nullable,
+            sortable: $this->sortable,
+            updates: [],
+            defaultSort: null,
+            paginationPolicy: null,
+        );
     }
 }

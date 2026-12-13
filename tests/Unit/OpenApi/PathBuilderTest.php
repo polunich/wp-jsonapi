@@ -673,6 +673,8 @@ final class PathBuilderTest extends TestCase
                     true,
                     false,
                     true,
+                    true,
+                    true,
                     [RelationshipUpdate::Replace],
                     RouteExclusion::none(RouteOwner::Relationship),
                     WriteRule::readOnly(),

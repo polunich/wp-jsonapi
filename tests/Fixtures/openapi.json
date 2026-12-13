@@ -2132,11 +2132,7 @@
                                     "id",
                                     "-id",
                                     "placedAt",
-                                    "-placedAt",
-                                    "customer.id",
-                                    "-customer.id",
-                                    "customer.name",
-                                    "-customer.name"
+                                    "-placedAt"
                                 ]
                             },
                             "default": [
@@ -11298,9 +11294,6 @@
                     },
                     "owner": {
                         "$ref": "#/components/schemas/customers.filter"
-                    },
-                    "orders": {
-                        "$ref": "#/components/schemas/orders.filter"
                     }
                 },
                 "additionalProperties": false,

@@ -492,6 +492,21 @@ final class FilterParserTest extends TestCase
                 ['type' => 'pets', 'field' => 'ghost'],
                 'filter[ghost]',
             ],
+            'a relationship that declares notFilterable()' => [
+                ['breeder' => ['name' => ['@eq' => 'x']]],
+                ['type' => 'pets', 'field' => 'breeder'],
+                'filter[breeder]',
+            ],
+            'a relationship through which no condition can pass' => [
+                ['groomer' => ['name' => ['@eq' => 'x']]],
+                ['type' => 'pets', 'field' => 'groomer'],
+                'filter[groomer]',
+            ],
+            'a relationship whose condition lies beyond the include depth' => [
+                ['club' => ['city' => ['name' => ['@eq' => 'x']]]],
+                ['type' => 'pets', 'field' => 'club'],
+                'filter[club]',
+            ],
             'a relationship of a related type beyond the include depth' => [
                 ['owner' => ['supplier' => ['name' => ['@eq' => 'x']]]],
                 ['type' => 'customers', 'field' => 'supplier'],
@@ -533,6 +548,21 @@ final class FilterParserTest extends TestCase
 
         self::assertNotNull($node);
         self::assertSame('owner(supplier(name@eq="Acme"))', self::render($node));
+        self::assertNull($errors->exception());
+    }
+
+    /**
+     * `club` reaches `cities.name` in two relationships: within the include depth 2 of `reports`,
+     * beyond the include depth 1 of `pets`, which refuse it
+     */
+    public function testARelationshipWhoseConditionLiesWithinTheIncludeDepthIsRead(): void
+    {
+        $errors = self::errorList();
+
+        $node = self::parser()->parse(['club' => ['city' => ['name' => ['@eq' => 'Kyiv']]]], 'reports', $errors);
+
+        self::assertNotNull($node);
+        self::assertSame('club(city(name@eq="Kyiv"))', self::render($node));
         self::assertNull($errors->exception());
     }
 
@@ -719,7 +749,11 @@ final class FilterParserTest extends TestCase
     /**
      * `pets` keeps the default include depth of 1; `reports` raises it to 2.
      * the ids of `pets` (digits) and of `customers` (UUIDs) declare filter operators;
-     * the id of `orders` declares none
+     * the id of `orders` declares none.
+     * `pets.breeder` declares `notFilterable()`, and no condition passes through `pets.groomer`:
+     * `groomers` declare no operator.
+     * the condition of `club` lies one relationship further, at `cities.name`:
+     * beyond the include depth of `pets`, within that of `reports`
      */
     private static function parser(NamingPolicy $naming = NamingPolicy::SnakeCase): FilterParser
     {
@@ -750,10 +784,17 @@ final class FilterParserTest extends TestCase
             relationships: [
                 Samples::toOne('owner', 'customers'),
                 Samples::toMany('orders', 'orders', includable: false),
+                Samples::toOne('breeder', 'customers', filterable: false),
+                Samples::toOne('groomer', 'groomers'),
+                Samples::toOne('club', 'clubs'),
             ],
             capabilities: [Capability::CollectionReader],
             id: Samples::id(['@eq', '@in']),
         );
+
+        $groomers = Samples::resource('groomers', attributes: [Samples::attribute('name')]);
+        $clubs = Samples::resource('clubs', relationships: [Samples::toOne('city', 'cities')]);
+        $cities = Samples::resource('cities', attributes: [Samples::attribute('name', operators: ['@eq'])]);
 
         $orders = Samples::resource(
             'orders',
@@ -766,7 +807,7 @@ final class FilterParserTest extends TestCase
 
         $reports = Samples::resource(
             'reports',
-            relationships: [Samples::toOne('owner', 'customers')],
+            relationships: [Samples::toOne('owner', 'customers'), Samples::toOne('club', 'clubs')],
             maxIncludeDepth: 2,
         );
 
@@ -774,7 +815,7 @@ final class FilterParserTest extends TestCase
             'an API',
             '1.0.0',
             'acme/v1',
-            new ResourceRegistry([$pets, $customers, $suppliers, $orders, $reports]),
+            new ResourceRegistry([$pets, $customers, $suppliers, $orders, $reports, $groomers, $clubs, $cities]),
             [],
             [],
             Samples::operators([
