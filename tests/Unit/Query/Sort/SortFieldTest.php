@@ -29,6 +29,7 @@ use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Query\FieldPath;
 use Polunich\WpJsonApi\Query\Sort\Direction;
 use Polunich\WpJsonApi\Query\Sort\SortField;
+use Polunich\WpJsonApi\Tests\Fixtures\TypeNames;
 use ReflectionClass;
 use ReflectionMethod;
 use ReflectionParameter;
@@ -100,10 +101,10 @@ final class SortFieldTest extends TestCase
         $reflection = new ReflectionMethod(SortField::class, $method);
 
         self::assertSame($static, $reflection->isStatic());
-        self::assertSame($returnType, (string) $reflection->getReturnType());
+        self::assertSame($returnType, TypeNames::of($reflection->getReturnType(), $reflection->getDeclaringClass()));
         self::assertSame($parameters, array_map(
-            static function (ReflectionParameter $parameter): array {
-                return [$parameter->getName(), (string) $parameter->getType()];
+            static function (ReflectionParameter $parameter) use ($reflection): array {
+                return [$parameter->getName(), TypeNames::of($parameter->getType(), $reflection->getDeclaringClass())];
             },
             $reflection->getParameters(),
         ));

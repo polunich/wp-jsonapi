@@ -27,6 +27,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Http\Headers;
+use Polunich\WpJsonApi\Tests\Fixtures\TypeNames;
 use ReflectionClass;
 use ReflectionMethod;
 use ReflectionParameter;
@@ -63,10 +64,10 @@ final class HeadersTest extends TestCase
     ): void {
         $reflection = new ReflectionMethod(Headers::class, $method);
 
-        self::assertSame($returnType, (string) $reflection->getReturnType());
+        self::assertSame($returnType, TypeNames::of($reflection->getReturnType(), $reflection->getDeclaringClass()));
         self::assertSame($parameters, array_map(
-            static function (ReflectionParameter $parameter): array {
-                return [$parameter->getName(), (string) $parameter->getType()];
+            static function (ReflectionParameter $parameter) use ($reflection): array {
+                return [$parameter->getName(), TypeNames::of($parameter->getType(), $reflection->getDeclaringClass())];
             },
             $reflection->getParameters(),
         ));

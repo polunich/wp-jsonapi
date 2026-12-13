@@ -36,6 +36,11 @@
     "bin": [
         "bin/wp-jsonapi"
     ],
+    "config": {
+        "platform": {
+            "php": "8.3.0"
+        }
+    },
     "extra": {
         "wp-jsonapi": {
             "api": {
