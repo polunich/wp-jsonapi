@@ -16,7 +16,7 @@
         "phpat/phpat": "^0.12",
         "phpstan/phpstan": "^2.2",
         "phpunit/phpunit": "^12.5",
-        "roots/wordpress-no-content": "~7.1.0",
+        "roots/wordpress-no-content": "~7.1.0 || ~7.0",
         "szepeviktor/phpstan-wordpress": "^2.0"
     },
     "suggest": {
