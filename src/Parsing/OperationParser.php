@@ -36,6 +36,7 @@ use Polunich\WpJsonApi\Error\StatusSelector;
 use Polunich\WpJsonApi\Http\ServerRequest;
 use Polunich\WpJsonApi\Localization\LanguagePreferences;
 use Polunich\WpJsonApi\Metadata\Cardinality;
+use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Metadata\RelationshipMetadata;
 use Polunich\WpJsonApi\Metadata\ResourceRegistry;
 use Polunich\WpJsonApi\Metadata\RouteQuery;
@@ -97,7 +98,8 @@ final readonly class OperationParser
     ) {}
 
     /**
-     * @param Negotiation $negotiation what `Negotiator::negotiateRoute()` returned
+     * @param Negotiation        $negotiation of `Negotiator::negotiateRoute()`
+     * @param ParameterHandlings $handlings   those of this request
      *
      * @throws JsonApiException         404 for a route id its type's codec refuses,
      *                                  else every problem of the query string
@@ -110,12 +112,13 @@ final readonly class OperationParser
         RouteTarget $target,
         Negotiation $negotiation,
         LanguagePreferences $languages,
+        ParameterHandlings $handlings,
     ): Operation|PendingWrite {
         $kind = self::kindOf($request, $target);
         $id = $target->id === null ? null : $this->routeId($target);
         $route = RouteQuery::ofKind($kind, self::typeOf($target), $target->relationship, $this->resources);
         $errors = new ErrorList($this->statuses);
-        $this->guard->check($request->query, $route, $errors);
+        $this->guard->check($request->query, $route, $handlings, $errors);
         $queryParameters = QueryParameterReader::read($request->query, $route->declared, $errors);
 
         if ($kind->carriesContent()) {

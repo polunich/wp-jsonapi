@@ -22,20 +22,28 @@ declare(strict_types=1);
 
 namespace Polunich\WpJsonApi\Tests\Unit\Server;
 
+use ArrayObject;
+use Closure;
+use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Polunich\WpJsonApi\Access\OperationAttempt;
 use Polunich\WpJsonApi\Endpoint\Request;
 use Polunich\WpJsonApi\Error\ErrorCode;
 use Polunich\WpJsonApi\Http\Content;
+use Polunich\WpJsonApi\Http\ServerRequest;
 use Polunich\WpJsonApi\Metadata\EndpointRoute;
+use Polunich\WpJsonApi\Metadata\ParameterHandlingResolver;
+use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Operation\ConditionalWrite;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Parsing\CursorProfile;
 use Polunich\WpJsonApi\Parsing\OperationParser;
+use Polunich\WpJsonApi\Query\ParameterHandling;
 use Polunich\WpJsonApi\Server\Server;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Pet;
 use Polunich\WpJsonApi\Tests\Fixtures\Server\JournaledServerTestCase;
+use RuntimeException;
 
 /**
  * `handle()` on a generated route: the steps of a request in their order,
@@ -814,6 +822,106 @@ final class ServerHandleTest extends JournaledServerTestCase
         self::assertCount(2, self::codes($response));
     }
 
+    /**
+     * the check of the query and every link follow the one table of the request
+     */
+    public function testTheHandlingsAreResolvedOnceBeforeTheOperationRuns(): void
+    {
+        $journal = self::journal();
+        $resolver = self::resolver($journal, static function (ParameterHandlings $handlings): ParameterHandlings {
+            return $handlings->with('preview', ParameterHandling::Carry);
+        });
+
+        $response = self::server($journal, handlingResolver: $resolver)->handle(
+            self::route(OperationKind::UpdateResource),
+            self::request(
+                'PATCH',
+                [self::ID_PARAMETER => self::ID],
+                ['preview' => 'draft', '_locale' => 'user', '_method' => 'PATCH'],
+                body: self::updateBody(self::TYPE, self::ID),
+            ),
+        );
+
+        self::assertSame(200, $response->status);
+        self::assertSame(['handlings', 'language', 'load', 'level2', 'process'], self::steps($journal));
+        self::assertStringContainsString(
+            '?preview=draft&_locale=user"',
+            json_encode($response->document, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
+        );
+    }
+
+    public function testAnAtomicRequestFollowsTheResolvedHandlings(): void
+    {
+        $journal = self::journal();
+        $server = self::server($journal, handlingResolver: self::resolver(
+            $journal,
+            static function (ParameterHandlings $handlings): ParameterHandlings {
+                return $handlings
+                    ->with('preview', ParameterHandling::Pass)
+                    ->with('_locale', ParameterHandling::Refuse);
+            },
+        ));
+
+        $passed = $server->handle(
+            self::route(null),
+            self::atomicRequest(self::removeDocument(), ['preview' => 'draft']),
+        );
+        $refused = $server->handle(
+            self::route(null),
+            self::atomicRequest(self::removeDocument(), ['_locale' => 'user']),
+        );
+
+        self::assertSame(204, $passed->status);
+        self::assertSame(400, $refused->status);
+        self::assertSame(['unsupported_query_parameter'], self::codes($refused));
+    }
+
+    #[DataProvider('routesOfAWrite')]
+    public function testAFailingResolverLeavesNothingWritten(?OperationKind $kind, ServerRequest $request): void
+    {
+        $journal = self::journal();
+        $resolver = self::resolver($journal, static function (): never {
+            throw new RuntimeException('the callback broke');
+        });
+
+        $response = self::server($journal, handlingResolver: $resolver)->handle(self::route($kind), $request);
+
+        self::assertSame(500, $response->status);
+        self::assertSame(['handlings', 'log'], self::steps($journal));
+    }
+
+    /**
+     * @return iterable<string, array{?OperationKind, ServerRequest}>
+     */
+    public static function routesOfAWrite(): iterable
+    {
+        yield 'a resource' => [
+            OperationKind::UpdateResource,
+            self::request(
+                'PATCH',
+                [self::ID_PARAMETER => self::ID],
+                body: self::updateBody(self::TYPE, self::ID),
+            ),
+        ];
+        yield 'an atomic route' => [null, self::atomicRequest(self::removeDocument())];
+    }
+
+    public function testARequestTheNegotiationRefusesResolvesNoHandling(): void
+    {
+        $journal = self::journal();
+        $resolver = self::resolver($journal, static function (ParameterHandlings $handlings): ParameterHandlings {
+            return $handlings;
+        });
+
+        $response = self::server($journal, handlingResolver: $resolver)->handle(
+            self::route(OperationKind::FetchResource),
+            self::request('GET', [self::ID_PARAMETER => self::ID], headers: ['Accept' => 'text/html']),
+        );
+
+        self::assertSame(406, $response->status);
+        self::assertSame([], self::steps($journal));
+    }
+
     public function testContentOnAGeneratedRouteOfAnotherMediaTypeIs415ListingJsonApi(): void
     {
         $response = self::server(self::journal())->handle(
@@ -823,5 +931,30 @@ final class ServerHandleTest extends JournaledServerTestCase
 
         self::assertSame(415, $response->status);
         self::assertSame(self::JSON_API, $response->headers->line('Accept'));
+    }
+
+    /**
+     * records each call as `handlings`
+     *
+     * @param ArrayObject<int, array{string, mixed}>          $journal
+     * @param Closure(ParameterHandlings): ParameterHandlings $resolves
+     */
+    private static function resolver(ArrayObject $journal, Closure $resolves): ParameterHandlingResolver
+    {
+        return new readonly class ($journal, $resolves) implements ParameterHandlingResolver {
+            /**
+             * @param ArrayObject<int, array{string, mixed}>          $journal
+             * @param Closure(ParameterHandlings): ParameterHandlings $resolves
+             */
+            public function __construct(private ArrayObject $journal, private Closure $resolves) {}
+
+            #[Override]
+            public function resolve(ParameterHandlings $handlings): ParameterHandlings
+            {
+                $this->journal[] = ['handlings', null];
+
+                return ($this->resolves)($handlings);
+            }
+        };
     }
 }

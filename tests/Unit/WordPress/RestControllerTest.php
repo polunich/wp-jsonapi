@@ -40,6 +40,8 @@ use Polunich\WpJsonApi\Routing\PathParameter;
 use Polunich\WpJsonApi\Server\Server;
 use Polunich\WpJsonApi\Tests\Fixtures\Api\PetsApi;
 use Polunich\WpJsonApi\Tests\Fixtures\Api\RecordingLogger;
+use Polunich\WpJsonApi\Tests\Fixtures\Http\InMemoryFileOpener;
+use Polunich\WpJsonApi\Tests\Fixtures\Metadata\UnchangedHandlings;
 use Polunich\WpJsonApi\Tests\Fixtures\Store\PetStore;
 use Polunich\WpJsonApi\Tests\Fixtures\WordPress\CoreFiles;
 use Polunich\WpJsonApi\Tests\Fixtures\WordPress\ErrorLog;
@@ -236,6 +238,7 @@ final class RestControllerTest extends TestCase
             new RestUrlGenerator(PetsApi::REST_NAMESPACE, static function (string $path): string {
                 return PetsApi::REST_ROOT . $path;
             }),
+            new InMemoryFileOpener(),
             PetsApi::identity(false),
             new readonly class implements ChallengeProvider {
                 /**
@@ -247,6 +250,7 @@ final class RestControllerTest extends TestCase
                     throw new RuntimeException('the challenge provider broke');
                 }
             },
+            new UnchangedHandlings(),
             null,
             null,
             [],

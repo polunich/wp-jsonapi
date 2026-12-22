@@ -30,6 +30,7 @@ use OutOfBoundsException;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Access\AllowAny;
 use Polunich\WpJsonApi\Access\DenialPolicy;
@@ -69,12 +70,14 @@ use Polunich\WpJsonApi\Metadata\Route;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Query\Filter\Operators;
 use Polunich\WpJsonApi\Query\NamingPolicy;
+use Polunich\WpJsonApi\Query\ParameterHandling;
 use Polunich\WpJsonApi\Routing\PathParameter;
 use Polunich\WpJsonApi\Server\Server;
 use Polunich\WpJsonApi\Tests\Fixtures\Api\PetsApi;
 use Polunich\WpJsonApi\Tests\Fixtures\Api\RecordingLogger;
 use Polunich\WpJsonApi\Tests\Fixtures\Store\PetStore;
 use Polunich\WpJsonApi\Tests\Fixtures\Store\StoredPet;
+use Polunich\WpJsonApi\Tests\Fixtures\WordPress\CoreFiles;
 use Polunich\WpJsonApi\WordPress\ApplicationPasswordsChallengeProvider;
 use Polunich\WpJsonApi\WordPress\CurrentUserIdentity;
 use Polunich\WpJsonApi\WordPress\ErrorLogLogger;
@@ -371,6 +374,7 @@ final class ApiBuilderTest extends TestCase
 
     public function testTheContentLanguageOfTheProjectIsAsked(): void
     {
+        CoreFiles::load();
         $asked = new ArrayObject();
         $api = self::builder()->contentLanguage(self::contentLanguage($asked))->build();
 
@@ -382,6 +386,7 @@ final class ApiBuilderTest extends TestCase
 
     public function testWithoutDeclaredSourcesTheLanguageComesFromAcceptLanguageAlone(): void
     {
+        CoreFiles::load();
         $asked = self::asked();
         $api = self::builder()->contentLanguage(self::contentLanguage($asked))->build();
 
@@ -647,6 +652,93 @@ final class ApiBuilderTest extends TestCase
         ));
 
         $builder->errorResponse(503, 'the store is closed');
+    }
+
+    /**
+     * neither `build()` nor the contract calls the filter.
+     * a process of its own: other tests load the functions of WordPress
+     */
+    #[RunInSeparateProcess]
+    public function testAHandlingOfAQueryParameterReachesTheApiWithoutWordPress(): void
+    {
+        self::assertFalse(function_exists('apply_filters'));
+
+        $api = self::builder()
+            ->queryParameterHandling('_locale', ParameterHandling::Refuse)
+            ->queryParameterHandling('lang', ParameterHandling::Carry)
+            ->build();
+        $metadata = (new ReflectionProperty(Api::class, 'metadata'))->getValue($api);
+
+        self::assertInstanceOf(ApiMetadata::class, $metadata);
+        self::assertSame(ParameterHandling::Refuse, $metadata->parameterHandlings->all()['_locale'] ?? null);
+        self::assertSame(ParameterHandling::Carry, $metadata->parameterHandlings->all()['lang'] ?? null);
+        self::assertSame(self::builder()->build()->openApiJson(), $api->openApiJson());
+    }
+
+    public function testTheFilterChangesTheHandlingsOfTheBuilderAsARequestIsRead(): void
+    {
+        CoreFiles::resetHooks();
+        $api = self::builder()->queryParameterHandling('utm_source', ParameterHandling::Pass)->build();
+        $request = self::deleteRequest(['utm_source' => 'newsletter']);
+
+        self::assertSame(204, self::serverOf($api)->handle(self::deleteRoute(), $request)->status);
+
+        $given = [];
+        add_filter(
+            'polunich_wp_jsonapi_query_parameter_handling',
+            static function (array $handlings, string $restNamespace) use (&$given): array {
+                $given = [$handlings['utm_source'] ?? null, $restNamespace];
+
+                return ['utm_source' => 'refuse'] + $handlings;
+            },
+            10,
+            2,
+        );
+
+        $refused = self::serverOf($api)->handle(self::deleteRoute(), $request);
+        CoreFiles::resetHooks();
+
+        self::assertSame(['pass', PetsApi::REST_NAMESPACE], $given);
+        self::assertSame(400, $refused->status);
+    }
+
+    public function testAHandlingOfOneQueryParameterIsWrittenOnce(): void
+    {
+        $builder = self::builder()->queryParameterHandling('lang', ParameterHandling::Carry);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(sprintf(
+            'the API "%s" declares the handling of the query parameter "lang" twice, and each part of a declaration is'
+            . ' written once',
+            PetsApi::NAME,
+        ));
+
+        $builder->queryParameterHandling('lang', ParameterHandling::Pass);
+    }
+
+    public function testAHandlingThatPutsACredentialOnTheLinksIsRefused(): void
+    {
+        $builder = self::builder()->queryParameterHandling('_wpnonce', ParameterHandling::Carry);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('no link carries the query parameter "_wpnonce": it is a credential');
+
+        $builder->build();
+    }
+
+    public function testASchemeWhoseKeyNoRequestCanHoldIsRefused(): void
+    {
+        $builder = self::builder()->securitySchemes(
+            new SecurityScheme('partner', ['type' => 'apiKey', 'in' => 'query', 'name' => 'sort']),
+        );
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'the security scheme "partner" reads its key from the query parameter "sort", where no request can hold'
+            . ' one: it is a family JSON:API defines itself',
+        );
+
+        $builder->build();
     }
 
     /**

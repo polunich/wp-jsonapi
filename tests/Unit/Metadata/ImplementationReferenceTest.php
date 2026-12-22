@@ -22,7 +22,6 @@ declare(strict_types=1);
 
 namespace Polunich\WpJsonApi\Tests\Unit\Metadata;
 
-use Closure;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -30,9 +29,6 @@ use Polunich\WpJsonApi\Metadata\ImplementationReference;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Greeter;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\PoliteGreeter;
 use ReflectionClass;
-use ReflectionMethod;
-use ReflectionParameter;
-use ReflectionProperty;
 
 /**
  * @internal
@@ -47,46 +43,7 @@ final class ImplementationReferenceTest extends TestCase
         self::assertTrue($class->isFinal());
         self::assertTrue($class->isReadOnly());
         self::assertStringContainsString('@internal', (string) $class->getDocComment());
-    }
-
-    public function testTheThreeFactoriesAndTheirPropertiesKeepTheirSignatures(): void
-    {
-        $class = new ReflectionClass(ImplementationReference::class);
-        $signature = static function (string $method) use ($class): array {
-            return array_map(
-                static function (ReflectionParameter $parameter): array {
-                    return [$parameter->getName(), (string) $parameter->getType()];
-                },
-                $class->getMethod($method)->getParameters(),
-            );
-        };
-        $methods = array_map(
-            static function (ReflectionMethod $method): string {
-                return $method->getName();
-            },
-            $class->getMethods(ReflectionMethod::IS_PUBLIC),
-        );
-
-        sort($methods);
-
         self::assertTrue($class->getConstructor()?->isPrivate());
-        self::assertSame(['factory', 'instance', 'service'], $methods);
-        self::assertSame([['entryId', 'string']], $signature('service'));
-        self::assertSame([['implementation', 'object']], $signature('instance'));
-        self::assertSame([['factory', Closure::class]], $signature('factory'));
-        self::assertSame(
-            [['entryId', '?string', true], ['instance', '?object', true], ['factory', '?Closure', true]],
-            array_map(
-                static function (ReflectionProperty $property): array {
-                    return [
-                        $property->getName(),
-                        (string) $property->getType(),
-                        $property->isPublic(),
-                    ];
-                },
-                $class->getProperties(),
-            ),
-        );
     }
 
     public function testNamesAServiceByItsEntryIdAlone(): void

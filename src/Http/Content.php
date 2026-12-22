@@ -27,7 +27,7 @@ use Generator;
 use InvalidArgumentException;
 use Iterator;
 use IteratorIterator;
-use Polunich\WpJsonApi\Text\Printable;
+use LogicException;
 use RuntimeException;
 use UnexpectedValueException;
 
@@ -129,7 +129,7 @@ final class Content
      *
      * @internal
      */
-    public function open(): void
+    public function open(FileOpener $files): void
     {
         if ($this->opened) {
             return;
@@ -138,7 +138,7 @@ final class Content
         $this->opened = true;
 
         if ($this->path !== null) {
-            $this->handle = self::openFile($this->path);
+            $this->handle = $files->open($this->path);
         } elseif ($this->chunks !== null) {
             $this->pieces = self::iterator($this->chunks);
             $this->pieces->rewind();
@@ -178,6 +178,7 @@ final class Content
      *
      * @return Generator<int, string>
      *
+     * @throws LogicException           when the content was not opened before
      * @throws UnexpectedValueException when a chunk is no string
      * @throws RuntimeException         when the file or the stream cannot be read
      *
@@ -185,7 +186,9 @@ final class Content
      */
     public function pieces(): Generator
     {
-        $this->open();
+        if (!$this->opened) {
+            throw new LogicException('a content is read once it is opened, and this one was not opened');
+        }
 
         try {
             if ($this->bytes !== null) {
@@ -230,37 +233,6 @@ final class Content
         }
 
         $this->handle = null;
-    }
-
-    /**
-     * @return resource
-     *
-     * @throws RuntimeException
-     */
-    private static function openFile(string $path): mixed
-    {
-        $warning = null;
-        set_error_handler(static function (int $severity, string $message) use (&$warning): bool {
-            $warning = $message;
-
-            return true;
-        });
-
-        try {
-            $handle = is_dir($path) ? false : fopen($path, 'rb');
-        } finally {
-            restore_error_handler();
-        }
-
-        if ($handle === false) {
-            throw new RuntimeException(sprintf(
-                'the content file "%s" cannot be opened for reading%s',
-                Printable::of($path),
-                $warning === null ? '' : ': ' . $warning,
-            ));
-        }
-
-        return $handle;
     }
 
     /**

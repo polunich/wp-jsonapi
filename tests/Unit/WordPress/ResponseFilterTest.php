@@ -41,6 +41,8 @@ use Polunich\WpJsonApi\Server\Server;
 use Polunich\WpJsonApi\Tests\Fixtures\Api\PetsApi;
 use Polunich\WpJsonApi\Tests\Fixtures\Api\RecordingLogger;
 use Polunich\WpJsonApi\Tests\Fixtures\Authentication\RecordingChallenges;
+use Polunich\WpJsonApi\Tests\Fixtures\Http\InMemoryFileOpener;
+use Polunich\WpJsonApi\Tests\Fixtures\Metadata\UnchangedHandlings;
 use Polunich\WpJsonApi\Tests\Fixtures\WordPress\CoreFiles;
 use Polunich\WpJsonApi\Tests\Fixtures\WordPress\RecordingRestServer;
 use Polunich\WpJsonApi\WordPress\OutputBuffers;
@@ -448,6 +450,121 @@ final class ResponseFilterTest extends TestCase
         self::assertSame([], $typed);
     }
 
+    /**
+     * `rest_filter_response_fields()` takes fields from an array alone
+     */
+    public function testTheFieldsParameterLeavesTheRequestWhereTheResponseHoldsNoDocument(): void
+    {
+        $query = ['_fields' => 'data.id', '_locale' => 'user'];
+        $headers = new Headers(['Content-Type' => self::JSON_API]);
+
+        self::assertSame(
+            ['_locale' => 'user'],
+            $this->servedTo($query, new Response(204, new Headers(), null))[0]->get_query_params(),
+        );
+        self::assertSame(
+            ['_locale' => 'user'],
+            $this->servedTo($query, new Response(200, $headers, null, Content::bytes('a')))[0]->get_query_params(),
+        );
+        self::assertSame(
+            $query,
+            $this->servedTo($query, new Response(200, $headers, ['data' => []]))[0]->get_query_params(),
+        );
+    }
+
+    /**
+     * WordPress looks a parameter up in the body before the query,
+     * and the library passes or refuses the one of the query alone
+     */
+    public function testTheFieldsParameterCountsFromTheQueryAlone(): void
+    {
+        $document = new Response(200, new Headers(['Content-Type' => self::JSON_API]), ['data' => []]);
+
+        self::assertNull($this->servedTo([], $document, '{"_fields": "data.id", "data": null}')[0]['_fields']);
+        self::assertSame(
+            'data',
+            $this->servedTo(['_fields' => 'data'], $document, '{"_fields": "data.id"}')[0]['_fields'],
+        );
+    }
+
+    /**
+     * the methods of a WordPress request treat its JSON body as an array,
+     * and a body may be any JSON value
+     */
+    #[DataProvider('jsonBodiesWithoutMembers')]
+    public function testABodyThatHoldsNoMemberIsServedAsAnyOther(string $body): void
+    {
+        $query = ['_fields' => 'data.id', '_locale' => 'user'];
+        $document = new Response(200, new Headers(['Content-Type' => self::JSON_API]), ['data' => []]);
+        $empty = new Response(204, new Headers(), null);
+
+        self::assertSame('data.id', $this->servedTo($query, $document, $body)[0]['_fields']);
+        self::assertNull($this->servedTo([], $document, $body)[0]['_fields']);
+        self::assertSame(
+            ['_locale' => 'user'],
+            $this->servedTo($query, $empty, $body)[0]->get_query_params(),
+        );
+        self::assertSame($body, $this->servedTo($query, $empty, $body)[0]->get_body());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function jsonBodiesWithoutMembers(): iterable
+    {
+        yield 'a string' => ['"abc"'];
+        yield 'an integer' => ['5'];
+        yield 'zero' => ['0'];
+        yield 'a number' => ['1.5'];
+        yield 'true' => ['true'];
+        yield 'false' => ['false'];
+        yield 'null' => ['null'];
+        yield 'an array' => ['["_fields"]'];
+    }
+
+    /**
+     * another plugin may give a route default parameters,
+     * and a path may name one `_fields`
+     */
+    public function testTheFieldsParameterOfThePathAndTheDefaultsHasNoEffect(): void
+    {
+        $response = self::toWordPress(new Response(204, new Headers(), null));
+
+        foreach (['', '5', '{"_fields": "data.id"}'] as $body) {
+            $recorded = new RecordedResponses();
+            $request = new WP_REST_Request('POST', '/acme/v1/pets');
+            $request->set_header('Content-Type', self::JSON_API);
+            $request->set_body($body);
+            $request->set_url_params(['_fields' => 'data.id']);
+            $request->set_default_params(['_fields' => 'data.id']);
+            $recorded->record($request, $response);
+
+            $this->filter(recorded: $recorded)->filterPostDispatch($response, new WP_REST_Server(), $request);
+
+            self::assertNull($request['_fields'], $body);
+        }
+    }
+
+    public function testAWrappedDocumentIsSentAsAScript(): void
+    {
+        $headers = new Headers(['Content-Type' => self::JSON_API]);
+        $document = new Response(200, $headers, ['data' => []]);
+        $script = [['Content-Type', 'application/javascript; charset=UTF-8']];
+
+        self::assertSame($script, $this->servedTo(['_jsonp' => 'show'], $document)[1]->fields);
+        self::assertSame([], $this->servedTo([], $document)[1]->fields);
+        self::assertSame([], $this->servedTo(['_jsonp' => ''], $document)[1]->fields);
+        self::assertSame([], $this->servedTo(['_jsonp' => '0'], $document)[1]->fields);
+        self::assertSame(
+            [],
+            $this->servedTo(['_jsonp' => 'show'], new Response(200, $headers, null, Content::bytes('a')))[1]->fields,
+        );
+        self::assertSame(
+            [['Content-Type', null]],
+            $this->servedTo(['_jsonp' => 'show'], new Response(204, new Headers(), null))[1]->fields,
+        );
+    }
+
     public function testAResponseTheFilterDidNotServeIsLeftAlone(): void
     {
         $server = new RecordingRestServer();
@@ -556,7 +673,7 @@ final class ResponseFilterTest extends TestCase
      */
     private function servedContent(Content $content, string $method = 'GET', ?LoggerInterface $logger = null): array
     {
-        $content->open();
+        $content->open(new InMemoryFileOpener());
         $recorded = new RecordedResponses();
         $request = new WP_REST_Request($method, '/acme/v1/pets/1/photo');
         $restResponse = self::toWordPress(
@@ -605,6 +722,34 @@ final class ResponseFilterTest extends TestCase
                 return false;
             },
         );
+    }
+
+    /**
+     * the request and the server after the filter served the response
+     *
+     * @param array<string, string> $query
+     *
+     * @return array{WP_REST_Request, RecordingRestServer}
+     */
+    private function servedTo(array $query, Response $response, string $body = ''): array
+    {
+        $recorded = new RecordedResponses();
+        $request = new WP_REST_Request('GET', '/acme/v1/pets');
+        $request->set_query_params($query);
+        $request->set_header('Content-Type', self::JSON_API);
+        $request->set_body($body);
+        $restResponse = self::toWordPress($response);
+        $recorded->record($request, $restResponse);
+        $filter = $this->filter(recorded: $recorded);
+        $server = new RecordingRestServer();
+        $filter->filterPreServeRequest(
+            false,
+            $filter->filterPostDispatch($restResponse, $server, $request),
+            $request,
+            $server,
+        );
+
+        return [$request, $server];
     }
 
     /**
@@ -678,8 +823,10 @@ final class ResponseFilterTest extends TestCase
             new RestUrlGenerator(PetsApi::REST_NAMESPACE, static function (string $path): string {
                 return PetsApi::REST_ROOT . $path;
             }),
+            new InMemoryFileOpener(),
             PetsApi::identity(false),
             $provider ?? PetsApi::challengeProvider($challenges),
+            new UnchangedHandlings(),
             null,
             null,
             [],

@@ -57,7 +57,9 @@ use WP_REST_Request;
  *   its fields and files are the ones PHP stored for a POST, which WordPress hands over as is.
  *   a POST form larger than `post_max_size` loses both,
  *   "the $_POST and $_FILES superglobals are empty" (php.net),
- *   and the request says it was discarded
+ *   and the request says it was discarded.
+ * - a request the customizer rewrote is read as its caller wrote it,
+ *   see `CustomizerRequest`
  *
  * @internal
  */
@@ -76,17 +78,22 @@ final readonly class RequestFactory
 
     public function fromWordPress(WP_REST_Request $request): ServerRequest
     {
-        $headers = new Headers(self::fields($request->get_headers()));
-        // null for a request built in code, whatever the accessor's docblock says
-        $body = (string) $request->get_body();
-        $line = $headers->line(FieldName::CONTENT_TYPE);
+        $sent = CustomizerRequest::restored(
+            $request->get_method(),
+            new Headers(self::fields($request->get_headers())),
+            $request->get_query_params(),
+            // null for a request built in code,
+            // whatever the accessor's docblock says
+            (string) $request->get_body(),
+        );
+        $line = $sent->headers->line(FieldName::CONTENT_TYPE);
         $mediaType = $line === null ? null : MediaType::parse($line);
         $form = [];
         $files = [];
         $discarded = false;
 
         if ($mediaType !== null && $mediaType->essence() === MediaType::FORM_URLENCODED) {
-            parse_str($body, $form);
+            parse_str($sent->body, $form);
         } elseif ($mediaType !== null && $mediaType->essence() === MediaType::MULTIPART_FORM_DATA) {
             $form = $request->get_body_params();
             $files = self::files($request->get_file_params());
@@ -98,15 +105,15 @@ final readonly class RequestFactory
                 [MediaType::FORM_URLENCODED, MediaType::MULTIPART_FORM_DATA],
                 true,
             )
-                && $this->exceedsPostMaxSize($headers->line(FieldName::CONTENT_LENGTH));
+                && $this->exceedsPostMaxSize($sent->headers->line(FieldName::CONTENT_LENGTH));
         }
 
         return new ServerRequest(
             $request->get_method(),
-            $headers,
-            $request->get_query_params(),
+            $sent->headers,
+            $sent->query,
             self::routeParameters($request->get_url_params()),
-            $body,
+            $sent->body,
             $form,
             $files,
             $discarded,

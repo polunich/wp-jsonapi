@@ -60,6 +60,7 @@ use Polunich\WpJsonApi\Execution\Processor\FetchResourceProcessor;
 use Polunich\WpJsonApi\Execution\Processor\RelationshipWriteProcessor;
 use Polunich\WpJsonApi\Execution\Processor\UpdateResourceProcessor;
 use Polunich\WpJsonApi\Execution\StoreGateway;
+use Polunich\WpJsonApi\Http\FileOpener;
 use Polunich\WpJsonApi\Http\MediaType;
 use Polunich\WpJsonApi\Http\Response;
 use Polunich\WpJsonApi\Http\ServerRequest;
@@ -71,8 +72,9 @@ use Polunich\WpJsonApi\Metadata\AtomicRoute;
 use Polunich\WpJsonApi\Metadata\EndpointRoute;
 use Polunich\WpJsonApi\Metadata\ImplementationResolver;
 use Polunich\WpJsonApi\Metadata\OperationRoute;
+use Polunich\WpJsonApi\Metadata\ParameterHandlingResolver;
+use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Metadata\Route;
-use Polunich\WpJsonApi\Metadata\RouteTable;
 use Polunich\WpJsonApi\OpenApi\OpenApiBuilder;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Parsing\AtomicParser;
@@ -92,7 +94,6 @@ use Polunich\WpJsonApi\Parsing\QueryParameterGuard;
 use Polunich\WpJsonApi\Parsing\SortParser;
 use Polunich\WpJsonApi\Rendering\DocumentBuilder;
 use Polunich\WpJsonApi\Rendering\ErrorResponseBuilder;
-use Polunich\WpJsonApi\Rendering\LinkQuery;
 use Polunich\WpJsonApi\Rendering\PaginationWriter;
 use Polunich\WpJsonApi\Rendering\ResourceSerializer;
 use Polunich\WpJsonApi\Rendering\ResponseBuilder;
@@ -109,6 +110,8 @@ use Throwable;
  * each check belongs to the class that makes it, and no step runs twice per request:
  * one negotiation, one read of the language of the request, one content language,
  * one load of the target, one check at each permission level.
+ * the handlings of the query parameters are resolved once as well,
+ * after the negotiation and before the operation runs
  *
  * every error it responds with passes `Access\DenialPolicy::rewriteUnauthorized()` exactly once,
  * so no 401 leaves without a challenge, whichever class raised it (RFC 9110, section 15.5.2).
@@ -122,6 +125,7 @@ final readonly class Server
 {
     public function __construct(
         private ApiMetadata $api,
+        private ParameterHandlingResolver $handlingResolver,
         private Gate $gate,
         private OperationPipeline $operations,
         private AtomicPipeline $atomic,
@@ -135,7 +139,8 @@ final readonly class Server
 
     /**
      * the whole object graph over a declaration, from the ports a composition root supplies.
-     * the graph is the same whatever those ports are, so doubles run the production wiring
+     * the graph is the same whatever those ports are,
+     * so doubles run the production wiring
      *
      * @param list<ExceptionMapper<Throwable>> $exceptionMappers
      *
@@ -145,8 +150,10 @@ final readonly class Server
         ApiMetadata $api,
         ImplementationResolver $implementations,
         UrlGenerator $urls,
+        FileOpener $files,
         Identity $identity,
         ChallengeProvider $challenges,
+        ParameterHandlingResolver $handlingResolver,
         ?ContentLanguage $contentLanguage,
         ?ErrorCatalog $errorCatalog,
         array $exceptionMappers,
@@ -195,7 +202,7 @@ final readonly class Server
         $routeUrls = new RouteUrls($api->routes, $urls);
         $paginationWriter = new PaginationWriter($routeUrls, $api->naming);
         $negotiator = new Negotiator();
-        $guard = new QueryParameterGuard($api->languageSources->queryParameters());
+        $guard = new QueryParameterGuard();
         $includeParser = new IncludeParser($resources);
         $fieldsets = new FieldsetParser($resources);
         $json = new JsonBodyDecoder();
@@ -217,7 +224,8 @@ final readonly class Server
                 $paginationWriter,
                 $routeUrls,
                 $api->routes,
-                new LinkQuery($resources, $api->languageSources),
+                $resources,
+                $api->languageSources,
             ),
             $encoder,
             $api->languageSources,
@@ -225,6 +233,7 @@ final readonly class Server
 
         return new self(
             $api,
+            $handlingResolver,
             $gate,
             new OperationPipeline(
                 $negotiator,
@@ -277,6 +286,7 @@ final readonly class Server
                     $includes,
                     $preconditions,
                     $paginator,
+                    $files,
                 ),
                 $responses,
             ),
@@ -378,20 +388,20 @@ final readonly class Server
                 $negotiation = $this->endpoints->negotiate($route, $request);
                 $contentType = $negotiation->documentContentType();
 
-                return $this->endpoints->respond($route, $request, $negotiation, $schemes);
+                return $this->endpoints->respond($route, $request, $negotiation, $schemes, $this->handlings());
             }
 
             if ($route instanceof AtomicRoute) {
                 $negotiation = $this->atomic->negotiate($route, $request);
                 $contentType = $negotiation->documentContentType();
 
-                return $this->atomic->respond($route, $request, $negotiation, $schemes);
+                return $this->atomic->respond($route, $request, $negotiation, $schemes, $this->handlings());
             }
 
             $negotiation = $this->operations->negotiate($route, $request);
             $contentType = $negotiation->documentContentType();
 
-            return $this->operations->respond($route, $request, $negotiation, $schemes);
+            return $this->operations->respond($route, $request, $negotiation, $schemes, $this->handlings());
         } catch (Throwable $failure) {
             return $this->failure($failure, $request, $contentType, $route);
         }
@@ -460,6 +470,11 @@ final readonly class Server
     public function openApiJson(): string
     {
         return $this->openApi->json();
+    }
+
+    private function handlings(): ParameterHandlings
+    {
+        return $this->handlingResolver->resolve($this->api->parameterHandlings);
     }
 
     /**

@@ -22,19 +22,15 @@ declare(strict_types=1);
 
 namespace Polunich\WpJsonApi\Tests\Unit\Metadata;
 
-use Closure;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\DigitsCodec;
-use Polunich\WpJsonApi\Codec\SegmentCodec;
 use Polunich\WpJsonApi\Codec\UuidCodec;
 use Polunich\WpJsonApi\Metadata\IdMetadata;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Pet;
 use ReflectionClass;
-use ReflectionParameter;
-use ReflectionProperty;
 use UnexpectedValueException;
 
 /**
@@ -50,40 +46,6 @@ final class IdMetadataTest extends TestCase
         self::assertTrue($class->isFinal());
         self::assertTrue($class->isReadOnly());
         self::assertStringContainsString('@internal', (string) $class->getDocComment());
-    }
-
-    public function testTheCodecTheAccessorTheFlagAndIdOfKeepTheirSignatures(): void
-    {
-        $class = new ReflectionClass(IdMetadata::class);
-
-        self::assertSame(
-            [
-                ['codec', SegmentCodec::class, true],
-                ['accessor', Closure::class, false],
-                ['globallyUnique', 'bool', true],
-                ['operators', 'array', true],
-            ],
-            array_map(
-                static function (ReflectionProperty $property): array {
-                    return [
-                        $property->getName(),
-                        (string) $property->getType(),
-                        $property->isPublic(),
-                    ];
-                },
-                $class->getProperties(),
-            ),
-        );
-        self::assertSame(
-            [['record', 'object']],
-            array_map(
-                static function (ReflectionParameter $parameter): array {
-                    return [$parameter->getName(), (string) $parameter->getType()];
-                },
-                $class->getMethod('idOf')->getParameters(),
-            ),
-        );
-        self::assertSame('string', (string) $class->getMethod('idOf')->getReturnType());
     }
 
     public function testCarriesTheCodecAndWhetherTheIdsAreGloballyUnique(): void

@@ -33,6 +33,7 @@ use Polunich\WpJsonApi\Http\Response;
 use Polunich\WpJsonApi\Http\ServerRequest;
 use Polunich\WpJsonApi\Localization\ContentLanguage;
 use Polunich\WpJsonApi\Metadata\EndpointRoute;
+use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Parsing\CursorProfile;
 use Polunich\WpJsonApi\Parsing\EndpointParser;
 use Polunich\WpJsonApi\Parsing\LanguageReader;
@@ -73,6 +74,7 @@ final readonly class EndpointPipeline
      *
      * @param Negotiation          $negotiation     what `negotiate()` returned
      * @param list<SecurityScheme> $securitySchemes those of the route, which a 401 challenges
+     * @param ParameterHandlings   $handlings       those of this request
      *
      * @throws JsonApiException every failure of the request
      * @throws LogicException   when the handler returns what the endpoint does not declare
@@ -83,12 +85,13 @@ final readonly class EndpointPipeline
         ServerRequest $request,
         Negotiation $negotiation,
         array $securitySchemes,
+        ParameterHandlings $handlings,
     ): Response {
         $endpoint = $route->endpoint;
         $preferences = $this->languageReader->read($request);
         $contentLanguage = $this->contentLanguage?->negotiate($preferences);
         $path = $this->parser->pathValues($endpoint, $request);
-        $query = $this->parser->query($endpoint, $request, $negotiation);
+        $query = $this->parser->query($endpoint, $request, $negotiation, $handlings);
         $documentType = $negotiation->documentContentType();
         $context = new ExecutionContext(
             $request,
@@ -116,6 +119,7 @@ final readonly class EndpointPipeline
                 $notModified,
                 $endpoint,
                 $request,
+                $handlings,
                 $documentType,
                 $contentLanguage,
             );
@@ -151,6 +155,13 @@ final readonly class EndpointPipeline
             $context,
         );
 
-        return $this->responses->endpointResponse($result, $endpoint, $request, $documentType, $contentLanguage);
+        return $this->responses->endpointResponse(
+            $result,
+            $endpoint,
+            $request,
+            $handlings,
+            $documentType,
+            $contentLanguage,
+        );
     }
 }

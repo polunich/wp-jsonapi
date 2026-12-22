@@ -110,6 +110,57 @@ final class SecuritySchemeTest extends TestCase
         ];
     }
 
+    public function testAnApiKeyInTheQueryAloneNamesAQueryParameter(): void
+    {
+        $inQuery = new SecurityScheme('partner', ['type' => 'apiKey', 'in' => 'query', 'name' => 'apiKey']);
+        $inCookie = new SecurityScheme('partner', ['type' => 'apiKey', 'in' => 'cookie', 'name' => 'apiKey']);
+
+        self::assertSame('apiKey', $inQuery->queryParameter());
+        self::assertNull($inCookie->queryParameter());
+        self::assertNull(SecurityScheme::restNonce()->queryParameter());
+        self::assertNull(SecurityScheme::applicationPasswords()->queryParameter());
+    }
+
+    /**
+     * OpenAPI gives `in` and `name` a meaning in an `apiKey` scheme alone
+     */
+    public function testASchemeOfAnotherTypeNamesNoQueryParameter(): void
+    {
+        $scheme = new SecurityScheme(
+            'partner',
+            ['type' => 'http', 'scheme' => 'bearer', 'in' => 'query', 'name' => 'apiKey'],
+        );
+
+        self::assertNull($scheme->queryParameter());
+    }
+
+    /**
+     * @param array<string, mixed> $name
+     */
+    #[DataProvider('namesOfNoParameter')]
+    public function testAnApiKeyInTheQueryNamesItsParameter(array $name): void
+    {
+        $scheme = new SecurityScheme('partner', ['type' => 'apiKey', 'in' => 'query', ...$name]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'the security scheme "partner" reads its key from the query and names no parameter:'
+            . ' an apiKey scheme requires name, a string',
+        );
+
+        $scheme->queryParameter();
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function namesOfNoParameter(): iterable
+    {
+        yield 'no name' => [[]];
+        yield 'a null name' => [['name' => null]];
+        yield 'a number' => [['name' => 7]];
+    }
+
     public function testAMemberThatIsAnEmptyObjectIsDeclaredWithAnObject(): void
     {
         $flow = new stdClass();

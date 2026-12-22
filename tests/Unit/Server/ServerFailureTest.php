@@ -33,7 +33,6 @@ use Polunich\WpJsonApi\Error\ErrorCode;
 use Polunich\WpJsonApi\Error\ErrorDescription;
 use Polunich\WpJsonApi\Error\JsonApiException;
 use Polunich\WpJsonApi\Execution\Result\Result;
-use Polunich\WpJsonApi\Http\Content;
 use Polunich\WpJsonApi\Http\MediaType;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Server\Server;

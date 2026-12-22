@@ -41,8 +41,10 @@ use Polunich\WpJsonApi\Query\NamingPolicy;
 use Polunich\WpJsonApi\Server\Server;
 use Polunich\WpJsonApi\Tests\Fixtures\Api\PetsApi;
 use Polunich\WpJsonApi\Tests\Fixtures\Api\RecordingLogger;
+use Polunich\WpJsonApi\Tests\Fixtures\Http\InMemoryFileOpener;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Pet;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;
+use Polunich\WpJsonApi\Tests\Fixtures\Metadata\UnchangedHandlings;
 use Polunich\WpJsonApi\Tests\Fixtures\WordPress\CoreFiles;
 use Polunich\WpJsonApi\WordPress\RecordedResponses;
 use Polunich\WpJsonApi\WordPress\RegisteredCallbacks;
@@ -209,8 +211,10 @@ final class RouteRegistrarTest extends TestCase
                 new RestUrlGenerator(PetsApi::REST_NAMESPACE, static function (string $path): string {
                     return PetsApi::REST_ROOT . $path;
                 }),
+                new InMemoryFileOpener(),
                 PetsApi::identity(true),
                 PetsApi::challengeProvider([]),
+                new UnchangedHandlings(),
                 null,
                 null,
                 [],

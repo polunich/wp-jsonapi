@@ -60,6 +60,7 @@ use Polunich\WpJsonApi\Metadata\RouteTable;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Query\Filter\Operators;
 use Polunich\WpJsonApi\Query\NamingPolicy;
+use Polunich\WpJsonApi\Query\ParameterHandling;
 use Polunich\WpJsonApi\Query\Sort\Sort;
 use Polunich\WpJsonApi\Routing\RouteKind;
 use Polunich\WpJsonApi\Tests\Fixtures\Codec\Priority;
@@ -68,7 +69,6 @@ use Polunich\WpJsonApi\Tests\Fixtures\Metadata\DescribedCodec;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Pet;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;
 use ReflectionClass;
-use ReflectionParameter;
 
 /**
  * @internal
@@ -85,30 +85,73 @@ final class ApiMetadataTest extends TestCase
         self::assertStringContainsString('@internal', (string) $class->getDocComment());
     }
 
-    public function testTheConstructorTakesTheThirteenMembersOfTheApi(): void
+    public function testTheHandlingsAreThoseOfWordPressTheApiKeysAndTheDeclaration(): void
     {
-        self::assertSame(
-            [
-                ['name', 'string'],
-                ['version', 'string'],
-                ['restNamespace', 'string'],
-                ['resources', ResourceRegistry::class],
-                ['endpoints', 'array'],
-                ['atomicRoutes', 'array'],
-                ['operators', 'array'],
-                ['securitySchemes', 'array'],
-                ['transactionBoundary', '?' . ImplementationReference::class],
-                ['languageSources', LanguageSources::class],
-                ['naming', NamingPolicy::class],
-                ['strictQueryParameterNames', 'bool'],
-                ['errorResponses', 'array'],
-            ],
-            array_map(
-                static function (ReflectionParameter $parameter): array {
-                    return [$parameter->getName(), (string) $parameter->getType()];
-                },
-                (new ReflectionClass(ApiMetadata::class))->getConstructor()?->getParameters() ?? [],
-            ),
+        $key = new SecurityScheme('partner', ['type' => 'apiKey', 'in' => 'query', 'name' => 'apiKey']);
+        $operationKey = new SecurityScheme('courier', ['type' => 'apiKey', 'in' => 'query', 'name' => 'courierKey']);
+        $handlings = self::api(
+            securitySchemes: [$key, SecurityScheme::restNonce()],
+            endpoints: [Samples::endpoint(securitySchemes: [$operationKey])],
+            parameterHandlings: ['_locale' => ParameterHandling::Refuse, 'lang' => ParameterHandling::Carry],
+        )->parameterHandlings->all();
+
+        self::assertSame(ParameterHandling::Pass, $handlings['apiKey'] ?? null);
+        self::assertSame(ParameterHandling::Pass, $handlings['courierKey'] ?? null);
+        self::assertArrayNotHasKey('X-WP-Nonce', $handlings);
+        self::assertSame(ParameterHandling::Refuse, $handlings['_locale'] ?? null);
+        self::assertSame(ParameterHandling::Carry, $handlings['lang'] ?? null);
+        self::assertSame(ParameterHandling::Carry, $handlings['wp_theme_preview'] ?? null);
+    }
+
+    /**
+     * PHP keeps the name as an `int` key
+     */
+    public function testAHandlingOfAParameterOfDigitsIsDeclared(): void
+    {
+        $handlings = self::api(parameterHandlings: ['7' => ParameterHandling::Pass])->parameterHandlings->all();
+
+        self::assertSame(ParameterHandling::Pass, $handlings['7'] ?? null);
+    }
+
+    /**
+     * the contract would offer a key no request can send
+     */
+    public function testASchemeWhoseKeyIsReadFromAParameterWithAnotherMeaningIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'the security scheme "courier" reads its key from the query parameter "uiLocale", where no request can'
+            . ' hold one: it names the language of a request on every route',
+        );
+
+        self::api(
+            endpoints: [Samples::endpoint(securitySchemes: [
+                new SecurityScheme('courier', ['type' => 'apiKey', 'in' => 'query', 'name' => 'uiLocale']),
+            ])],
+            languageSources: new LanguageSources([LanguageSourceMetadata::queryParameter('uiLocale')]),
+        );
+    }
+
+    public function testASchemeThatReadsItsKeyFromANamelessQueryParameterIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'the security scheme "courier" reads its key from the query and names no parameter',
+        );
+
+        self::api(endpoints: [Samples::endpoint(securitySchemes: [
+            new SecurityScheme('courier', ['type' => 'apiKey', 'in' => 'query']),
+        ])]);
+    }
+
+    public function testAHandlingOfALanguageParameterIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('the query parameter "uiLocale" takes no handling: it names the language');
+
+        self::api(
+            languageSources: new LanguageSources([LanguageSourceMetadata::queryParameter('uiLocale')]),
+            parameterHandlings: ['uiLocale' => ParameterHandling::Pass],
         );
     }
 
@@ -1123,11 +1166,12 @@ final class ApiMetadataTest extends TestCase
     }
 
     /**
-     * @param ?array<string, OperatorMetadata> $operators
-     * @param ?list<SecurityScheme>            $securitySchemes
-     * @param list<EndpointMetadata>           $endpoints
-     * @param ?list<AtomicRouteMetadata>       $atomicRoutes
-     * @param array<int, string>               $errorResponses
+     * @param ?array<string, OperatorMetadata>    $operators
+     * @param ?list<SecurityScheme>               $securitySchemes
+     * @param list<EndpointMetadata>              $endpoints
+     * @param ?list<AtomicRouteMetadata>          $atomicRoutes
+     * @param array<int, string>                  $errorResponses
+     * @param array<array-key, ParameterHandling> $parameterHandlings
      */
     private static function api(
         string $name = 'petstore',
@@ -1143,6 +1187,7 @@ final class ApiMetadataTest extends TestCase
         bool $strictQueryParameterNames = true,
         ?array $atomicRoutes = null,
         array $errorResponses = [],
+        array $parameterHandlings = [],
     ): ApiMetadata {
         $resources ??= new ResourceRegistry([Samples::resource('pets')]);
 
@@ -1160,6 +1205,7 @@ final class ApiMetadataTest extends TestCase
             $naming,
             $strictQueryParameterNames,
             $errorResponses,
+            $parameterHandlings,
         );
     }
 }

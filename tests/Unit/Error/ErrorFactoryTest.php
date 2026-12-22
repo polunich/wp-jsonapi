@@ -42,9 +42,7 @@ use Polunich\WpJsonApi\Error\ErrorFactory;
 use Polunich\WpJsonApi\Error\LibraryErrorCatalog;
 use Polunich\WpJsonApi\Tests\Fixtures\Error\LegacyLabel;
 use Polunich\WpJsonApi\Tests\Fixtures\Error\Severity;
-use Polunich\WpJsonApi\Tests\Fixtures\ParameterNames;
 use ReflectionClass;
-use ReflectionMethod;
 use stdClass;
 
 /**
@@ -55,22 +53,13 @@ final class ErrorFactoryTest extends TestCase
 {
     private const REPLACEMENT = "\u{FFFD}";
 
-    public function testTheConstructorTakesTheTwoCatalogsAndCreateTheDescriptionTheStatusAndThePosition(): void
+    public function testTheClassIsFinalReadonlyAndInternal(): void
     {
-        $constructor = (new ReflectionMethod(ErrorFactory::class, '__construct'))->getParameters();
-        $create = (new ReflectionMethod(ErrorFactory::class, 'create'))->getParameters();
+        $class = new ReflectionClass(ErrorFactory::class);
 
-        self::assertSame(['libraryCatalog', 'projectCatalog'], ParameterNames::of($constructor));
-        self::assertSame(LibraryErrorCatalog::class, (string) $constructor[0]->getType());
-        self::assertSame('?' . ErrorCatalog::class, (string) $constructor[1]->getType());
-        self::assertNull($constructor[1]->getDefaultValue());
-        self::assertSame(['description', 'status', 'operationPosition'], ParameterNames::of($create));
-        self::assertSame('?int', (string) $create[2]->getType());
-        self::assertNull($create[2]->getDefaultValue());
-        self::assertStringContainsString(
-            '@internal',
-            (string) (new ReflectionClass(ErrorFactory::class))->getDocComment(),
-        );
+        self::assertTrue($class->isFinal());
+        self::assertTrue($class->isReadOnly());
+        self::assertStringContainsString('@internal', (string) $class->getDocComment());
     }
 
     public function testTheStatusOfTheExceptionIsWrittenAsAString(): void

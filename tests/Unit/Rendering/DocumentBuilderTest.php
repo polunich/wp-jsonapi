@@ -59,6 +59,7 @@ use Polunich\WpJsonApi\Metadata\Endpoint\ResponseMetadata;
 use Polunich\WpJsonApi\Metadata\Endpoint\ResponseShapeKind;
 use Polunich\WpJsonApi\Metadata\LanguageSourceMetadata;
 use Polunich\WpJsonApi\Metadata\LanguageSources;
+use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Metadata\QueryParameterMetadata;
 use Polunich\WpJsonApi\Metadata\RelationshipUpdate;
 use Polunich\WpJsonApi\Metadata\ResourceRegistry;
@@ -70,7 +71,6 @@ use Polunich\WpJsonApi\Query\Fieldset\SparseFieldsets;
 use Polunich\WpJsonApi\Query\NamingPolicy;
 use Polunich\WpJsonApi\Query\Pagination\Strategy;
 use Polunich\WpJsonApi\Rendering\DocumentBuilder;
-use Polunich\WpJsonApi\Rendering\LinkQuery;
 use Polunich\WpJsonApi\Rendering\PaginationWriter;
 use Polunich\WpJsonApi\Rendering\ResourceSerializer;
 use Polunich\WpJsonApi\Rendering\RouteUrls;
@@ -107,6 +107,7 @@ final class DocumentBuilderTest extends TestCase
             $result,
             self::target(RouteKind::Resource),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         ));
     }
@@ -145,7 +146,7 @@ final class DocumentBuilderTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('is no result this library writes a document of');
 
-        self::builder()->document($result, self::target(RouteKind::Resource), self::request(), MediaType::jsonApi());
+        self::builder()->document($result, self::target(RouteKind::Resource), self::request(), ParameterHandlings::ofWordPress(), MediaType::jsonApi());
     }
 
     /**
@@ -161,6 +162,7 @@ final class DocumentBuilderTest extends TestCase
             self::resourceResult(),
             self::target($kind),
             self::request($query),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -195,6 +197,7 @@ final class DocumentBuilderTest extends TestCase
                 '_wpnonce' => 'n',
                 'include' => 'owner',
             ]),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -214,6 +217,7 @@ final class DocumentBuilderTest extends TestCase
                 [],
                 '',
             ),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -234,6 +238,7 @@ final class DocumentBuilderTest extends TestCase
             ),
             self::target(RouteKind::Collection),
             new ServerRequest('POST', new Headers([]), ['include' => 'owner', 'notifyOwner' => 'true'], [], ''),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -249,6 +254,7 @@ final class DocumentBuilderTest extends TestCase
             )),
             self::target(RouteKind::Relationship),
             new ServerRequest('POST', new Headers([]), ['notifyOwner' => 'true', 'include' => 'orders'], [], ''),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -272,6 +278,7 @@ final class DocumentBuilderTest extends TestCase
             CollectionResult::whole('pets', [], new RecordGraph(false), new SparseFieldsets([])),
             $endpoint,
             new ServerRequest('GET', new Headers([]), ['listedAfter' => '2026', '_wpnonce' => 'n'], ['id' => '1'], ''),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -285,6 +292,7 @@ final class DocumentBuilderTest extends TestCase
             self::resourceResult(),
             self::target(RouteKind::Resource),
             new ServerRequest('PATCH', new Headers([]), [], [], ''),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -307,6 +315,7 @@ final class DocumentBuilderTest extends TestCase
             ),
             self::target(RouteKind::Collection),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -322,6 +331,7 @@ final class DocumentBuilderTest extends TestCase
             self::relationshipResult(RecordLinkage::toMany(self::page([self::record('orders', '3')]))),
             self::target(RouteKind::Relationship),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -351,6 +361,7 @@ final class DocumentBuilderTest extends TestCase
             ),
             new RouteTarget(RouteKind::Relationship, 'pets', '1', 'owner'),
             new ServerRequest('PATCH', new Headers([]), [], [], ''),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -369,6 +380,7 @@ final class DocumentBuilderTest extends TestCase
             self::relationshipResult(RecordLinkage::toMany(self::page([self::record('orders', '3')]))),
             self::target(RouteKind::Relationship),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
     }
@@ -382,6 +394,7 @@ final class DocumentBuilderTest extends TestCase
             new AcceptedResult(self::record('pets', '9'), new RecordGraph(false), new SparseFieldsets([])),
             self::target(RouteKind::Collection),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
     }
@@ -393,12 +406,14 @@ final class DocumentBuilderTest extends TestCase
             self::resourceResult(),
             self::target(RouteKind::Resource),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
         $empty = $builder->document(
             new ResourceResult('customers', null, new RecordGraph(false), new SparseFieldsets([]), 200, null),
             self::target(RouteKind::Related),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -427,6 +442,7 @@ final class DocumentBuilderTest extends TestCase
             new ResourceResult('pets', self::record('pets', '1'), new RecordGraph(false), $fields, 200, null),
             self::target(RouteKind::Resource),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -468,6 +484,7 @@ final class DocumentBuilderTest extends TestCase
             ),
             self::target(RouteKind::Resource),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -496,6 +513,7 @@ final class DocumentBuilderTest extends TestCase
             ),
             self::target(RouteKind::Collection),
             self::request(['include' => 'owner']),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -512,6 +530,7 @@ final class DocumentBuilderTest extends TestCase
             new ResourceResult('pets', self::record('pets', '1'), $graph, new SparseFieldsets([]), 200, null),
             self::target(RouteKind::Resource),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -545,6 +564,7 @@ final class DocumentBuilderTest extends TestCase
             new ResourceResult('pets', self::record('pets', '1'), $graph, new SparseFieldsets([]), 200, null),
             self::target(RouteKind::Resource),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -581,6 +601,7 @@ final class DocumentBuilderTest extends TestCase
             ),
             self::target(RouteKind::Resource),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -602,7 +623,7 @@ final class DocumentBuilderTest extends TestCase
         Result $result,
         RouteKind $kind,
     ): void {
-        $document = self::builder()->document($result, self::target($kind), self::request(), MediaType::jsonApi());
+        $document = self::builder()->document($result, self::target($kind), self::request(), ParameterHandlings::ofWordPress(), MediaType::jsonApi());
 
         self::assertInstanceOf(DataDocument::class, $document);
         self::assertNotNull($document->included);
@@ -668,6 +689,7 @@ final class DocumentBuilderTest extends TestCase
             ),
             self::target(RouteKind::Collection),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -692,6 +714,7 @@ final class DocumentBuilderTest extends TestCase
             ),
             self::target(RouteKind::Collection),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -723,6 +746,7 @@ final class DocumentBuilderTest extends TestCase
             ),
             self::target(RouteKind::Collection),
             self::request(['include' => 'owner']),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -755,6 +779,7 @@ final class DocumentBuilderTest extends TestCase
             ),
             self::target(RouteKind::Collection),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -779,6 +804,7 @@ final class DocumentBuilderTest extends TestCase
             self::relationshipResult(RecordLinkage::toOne(self::record('customers', '9'))),
             self::target(RouteKind::Relationship),
             self::request(['include' => 'orders']),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -797,12 +823,14 @@ final class DocumentBuilderTest extends TestCase
             self::relationshipResult(RecordLinkage::toOne(self::record('customers', '9'))),
             self::target(RouteKind::Relationship),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
         $none = $builder->document(
             self::relationshipResult(RecordLinkage::toOne(null)),
             self::target(RouteKind::Relationship),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
         $many = $builder->document(
@@ -812,6 +840,7 @@ final class DocumentBuilderTest extends TestCase
             ]))),
             self::target(RouteKind::Relationship),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -834,6 +863,7 @@ final class DocumentBuilderTest extends TestCase
             )),
             self::target(RouteKind::Relationship),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -851,6 +881,7 @@ final class DocumentBuilderTest extends TestCase
             self::relationshipResult(RecordLinkage::toOne(self::record('customers', '9'))),
             self::target(RouteKind::Relationship),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -865,6 +896,7 @@ final class DocumentBuilderTest extends TestCase
             new AcceptedResult(self::record('customers', '9'), new RecordGraph(false), new SparseFieldsets([])),
             self::target(RouteKind::Resource),
             self::request(['include' => 'owner', 'fields' => ['pets' => 'name']]),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -887,6 +919,7 @@ final class DocumentBuilderTest extends TestCase
             ),
             self::target(RouteKind::Collection),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -915,6 +948,7 @@ final class DocumentBuilderTest extends TestCase
             ]),
             self::target(RouteKind::Atomic),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi([MediaType::ATOMIC_EXTENSION]),
         );
 
@@ -950,6 +984,7 @@ final class DocumentBuilderTest extends TestCase
             ]),
             self::target(RouteKind::Atomic),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi([MediaType::ATOMIC_EXTENSION]),
         );
 
@@ -970,6 +1005,7 @@ final class DocumentBuilderTest extends TestCase
             new AtomicResult([new NoContentResult(), new NoContentResult()]),
             self::target(RouteKind::Atomic),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi([MediaType::ATOMIC_EXTENSION]),
         ));
     }
@@ -982,6 +1018,7 @@ final class DocumentBuilderTest extends TestCase
             self::resourceResult(),
             self::target(RouteKind::Resource),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             $contentType,
         );
 
@@ -1004,6 +1041,7 @@ final class DocumentBuilderTest extends TestCase
             )]),
             self::target(RouteKind::Atomic),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi([MediaType::ATOMIC_EXTENSION]),
         );
 
@@ -1020,6 +1058,7 @@ final class DocumentBuilderTest extends TestCase
             self::resourceResult(),
             self::target(RouteKind::Resource),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             $contentType,
         );
 
@@ -1064,6 +1103,7 @@ final class DocumentBuilderTest extends TestCase
             ),
             self::target(RouteKind::Atomic),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
     }
@@ -1074,11 +1114,12 @@ final class DocumentBuilderTest extends TestCase
         $post = Samples::endpoint();
         $request = new ServerRequest('GET', new Headers([]), ['fields' => ['pets' => 'name']], ['id' => '1'], '');
 
-        $read = self::builder()->endpointDocument(self::resourceResult(), $get, $request, MediaType::jsonApi());
+        $read = self::builder()->endpointDocument(self::resourceResult(), $get, $request, ParameterHandlings::ofWordPress(), MediaType::jsonApi());
         $write = self::builder()->endpointDocument(
             self::resourceResult(),
             $post,
             new ServerRequest('POST', new Headers([]), [], ['id' => '1'], ''),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -1113,6 +1154,7 @@ final class DocumentBuilderTest extends TestCase
             $created,
             $endpoint,
             new ServerRequest('POST', new Headers([]), [], ['id' => '1'], ''),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -1140,6 +1182,7 @@ final class DocumentBuilderTest extends TestCase
             $collection,
             $endpoint,
             new ServerRequest('GET', new Headers([]), [], [], ''),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -1167,6 +1210,7 @@ final class DocumentBuilderTest extends TestCase
             $result,
             Samples::pageEndpoint(),
             self::request(['sort' => '-name', 'page' => ['size' => '2']]),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -1217,6 +1261,7 @@ final class DocumentBuilderTest extends TestCase
             $linkage,
             $endpoint,
             new ServerRequest('GET', new Headers([]), [], ['id' => '1'], ''),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -1233,6 +1278,7 @@ final class DocumentBuilderTest extends TestCase
             self::relationshipResult(RecordLinkage::toOne(self::record('customers', '9'))),
             self::target(RouteKind::Relationship),
             self::request(['include' => 'orders', 'uiLocale' => 'uk']),
+            ParameterHandlings::ofWordPress(['uiLocale']),
             MediaType::jsonApi(),
         );
 
@@ -1244,19 +1290,42 @@ final class DocumentBuilderTest extends TestCase
         self::assertSame('/pets/1/orders?uiLocale=uk', self::href($document->links, 'related'));
     }
 
-    public function testTheMonitorOfAnAcceptedWriteIsLinkedWithTheLanguageParameterAlone(): void
+    /**
+     * the self link of the document repeats
+     * what the request asks of every route,
+     * the one of the resource object the language alone
+     */
+    public function testTheMonitorOfAnAcceptedWriteIsLinkedWithTheParametersOfEveryRoute(): void
     {
         $document = self::builder(languageSources: self::uiLocaleThenField())->document(
             new AcceptedResult(self::record('customers', '9'), new RecordGraph(false), new SparseFieldsets([])),
             self::target(RouteKind::Resource),
-            self::request(['include' => 'owner', 'uiLocale' => 'en-GB']),
+            self::request(['include' => 'owner', 'uiLocale' => 'en-GB', '_locale' => 'user']),
+            ParameterHandlings::ofWordPress(['uiLocale']),
             MediaType::jsonApi(),
         );
 
         self::assertInstanceOf(DataDocument::class, $document);
         self::assertInstanceOf(ResourceObject::class, $document->data);
-        self::assertSame('/customers/9?uiLocale=en-GB', self::href($document->links, 'self'));
+        self::assertSame('/customers/9?uiLocale=en-GB&_locale=user', self::href($document->links, 'self'));
         self::assertSame('/customers/9?uiLocale=en-GB', self::href($document->data->links, 'self'));
+    }
+
+    public function testTheMonitorOfAnEndpointIsLinkedWithTheParametersOfEveryRoute(): void
+    {
+        $document = self::builder()->endpointDocument(
+            new AcceptedResult(self::record('customers', '9'), new RecordGraph(false), new SparseFieldsets([])),
+            Samples::endpoint(),
+            self::request(['include' => 'owner', 'wp_theme_preview' => 'twentytwentyfive', '_wpnonce' => 'n']),
+            ParameterHandlings::ofWordPress(),
+            MediaType::jsonApi(),
+        );
+
+        self::assertInstanceOf(DataDocument::class, $document);
+        self::assertSame(
+            '/customers/9?wp_theme_preview=twentytwentyfive',
+            self::href($document->links, 'self'),
+        );
     }
 
     public function testAnIncludedResourceAndAnAtomicResultCarryTheLanguageParameter(): void
@@ -1273,6 +1342,7 @@ final class DocumentBuilderTest extends TestCase
             ),
             self::target(RouteKind::Resource),
             self::request(['include' => 'owner', 'uiLocale' => 'uk']),
+            ParameterHandlings::ofWordPress(['uiLocale']),
             MediaType::jsonApi(),
         );
         $atomic = $builder->document(
@@ -1286,6 +1356,7 @@ final class DocumentBuilderTest extends TestCase
             )]),
             self::target(RouteKind::Atomic),
             self::request(['uiLocale' => 'uk']),
+            ParameterHandlings::ofWordPress(['uiLocale']),
             MediaType::jsonApi([MediaType::ATOMIC_EXTENSION]),
         );
 
@@ -1327,6 +1398,7 @@ final class DocumentBuilderTest extends TestCase
             $linkage,
             $endpoint,
             new ServerRequest('GET', new Headers([]), ['uiLocale' => 'uk'], ['id' => '1'], ''),
+            ParameterHandlings::ofWordPress(['uiLocale']),
             MediaType::jsonApi(),
         );
 
@@ -1334,7 +1406,11 @@ final class DocumentBuilderTest extends TestCase
         self::assertSame('/pets/1/orders?uiLocale=uk', self::href($document->links, 'related'));
     }
 
-    public function testAParameterThatDidNotDecideTheLanguageStaysOffTheLinks(): void
+    /**
+     * the self link repeats the request,
+     * and the related link the language alone
+     */
+    public function testAParameterThatDidNotDecideTheLanguageStandsOnTheSelfLinkAlone(): void
     {
         $document = self::builder(languageSources: new LanguageSources([
             LanguageSourceMetadata::acceptLanguage(),
@@ -1343,10 +1419,12 @@ final class DocumentBuilderTest extends TestCase
             self::relationshipResult(RecordLinkage::toOne(self::record('customers', '9'))),
             self::target(RouteKind::Relationship),
             new ServerRequest('GET', new Headers(['Accept-Language' => 'en']), ['uiLocale' => 'uk'], [], ''),
+            ParameterHandlings::ofWordPress(['uiLocale']),
             MediaType::jsonApi(),
         );
 
         self::assertInstanceOf(DataDocument::class, $document);
+        self::assertSame('/pets/1/relationships/orders?uiLocale=uk', self::href($document->links, 'self'));
         self::assertSame('/pets/1/orders', self::href($document->links, 'related'));
     }
 
@@ -1365,6 +1443,7 @@ final class DocumentBuilderTest extends TestCase
             new MetaResult(['pets' => 3]),
             $endpoint,
             new ServerRequest('POST', new Headers([]), [], ['id' => '1'], ''),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -1381,6 +1460,7 @@ final class DocumentBuilderTest extends TestCase
             new AtomicResult([new NoContentResult()]),
             Samples::endpoint(),
             new ServerRequest('POST', new Headers([]), [], ['id' => '1'], ''),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
     }
@@ -1399,7 +1479,8 @@ final class DocumentBuilderTest extends TestCase
             $paginationWriter,
             $urls,
             $routes,
-            new LinkQuery($registry, $languageSources ?? Samples::languageSources()),
+            $registry,
+            $languageSources ?? Samples::languageSources(),
         );
     }
 

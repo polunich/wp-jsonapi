@@ -20,24 +20,23 @@
 
 declare(strict_types=1);
 
-namespace Polunich\WpJsonApi\Tests\Fixtures;
+namespace Polunich\WpJsonApi\Http;
 
-use ReflectionParameter;
+use RuntimeException;
 
 /**
+ * opens the file of a content by its path.
+ * any readable stream of PHP may stand for the file, one in memory too
+ *
  * @internal
  */
-final readonly class ParameterNames
+interface FileOpener
 {
     /**
-     * @param list<ReflectionParameter> $parameters
+     * @return resource a readable stream at the start of the file,
+     *                  which the caller closes
      *
-     * @return list<string>
+     * @throws RuntimeException when the file cannot be opened
      */
-    public static function of(array $parameters): array
-    {
-        return array_map(static function (ReflectionParameter $parameter): string {
-            return $parameter->getName();
-        }, $parameters);
-    }
+    public function open(string $path): mixed;
 }

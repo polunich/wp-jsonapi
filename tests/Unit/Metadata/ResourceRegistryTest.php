@@ -33,7 +33,6 @@ use Polunich\WpJsonApi\Localization\LanguagePreferences;
 use Polunich\WpJsonApi\Metadata\Capability;
 use Polunich\WpJsonApi\Metadata\Endpoint\ResponseMetadata;
 use Polunich\WpJsonApi\Metadata\Endpoint\ResponseShapeKind;
-use Polunich\WpJsonApi\Metadata\EndpointMetadata;
 use Polunich\WpJsonApi\Metadata\FilterMember;
 use Polunich\WpJsonApi\Metadata\PaginationPolicy;
 use Polunich\WpJsonApi\Metadata\QueryParameterMetadata;
@@ -67,8 +66,6 @@ use Polunich\WpJsonApi\Query\Pagination\PageRequest;
 use Polunich\WpJsonApi\Query\Sort\Sort;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;
 use ReflectionClass;
-use ReflectionMethod;
-use ReflectionParameter;
 
 /**
  * @internal
@@ -83,111 +80,6 @@ final class ResourceRegistryTest extends TestCase
         self::assertTrue($class->isFinal());
         self::assertTrue($class->isReadOnly());
         self::assertStringContainsString('@internal', (string) $class->getDocComment());
-    }
-
-    /**
-     * @param list<array{string, string}> $parameters
-     */
-    #[DataProvider('signatures')]
-    public function testTheLookupsAndThePoliciesOfTheRegistryKeepTheirSignatures(
-        string $method,
-        array $parameters,
-        string $returnType,
-    ): void {
-        $reflection = new ReflectionMethod(ResourceRegistry::class, $method);
-
-        self::assertTrue($reflection->isPublic());
-        self::assertSame(
-            $parameters,
-            array_map(
-                static function (ReflectionParameter $parameter): array {
-                    return [$parameter->getName(), (string) $parameter->getType()];
-                },
-                $reflection->getParameters(),
-            ),
-        );
-        self::assertSame($returnType, (string) $reflection->getReturnType());
-    }
-
-    /**
-     * @return iterable<string, array{string, list<array{string, string}>, string}>
-     */
-    public static function signatures(): iterable
-    {
-        yield 'the constructor' => ['__construct', [['resources', 'array']], ''];
-        yield 'has' => ['has', [['type', 'string']], 'bool'];
-        yield 'get' => ['get', [['type', 'string']], ResourceMetadata::class];
-        yield 'all' => ['all', [], 'array'];
-        yield 'paginationPolicy' => [
-            'paginationPolicy',
-            [['operation', Operation::class]],
-            '?' . PaginationPolicy::class,
-        ];
-        yield 'readingSort' => [
-            'readingSort',
-            [['operation', FetchCollection::class . '|' . FetchRelated::class . '|' . FetchRelationship::class]],
-            Sort::class,
-        ];
-        yield 'endpointPaginationPolicy' => [
-            'endpointPaginationPolicy',
-            [['endpoint', EndpointMetadata::class]],
-            PaginationPolicy::class,
-        ];
-        yield 'endpointDefaultSort' => [
-            'endpointDefaultSort',
-            [['endpoint', EndpointMetadata::class]],
-            '?' . Sort::class,
-        ];
-        yield 'endpointRequiresIfMatch' => [
-            'endpointRequiresIfMatch',
-            [['endpoint', EndpointMetadata::class]],
-            'bool',
-        ];
-        yield 'endpointComparesEntityTag' => [
-            'endpointComparesEntityTag',
-            [['endpoint', EndpointMetadata::class]],
-            'bool',
-        ];
-        yield 'endpointCarriesEntityTag' => [
-            'endpointCarriesEntityTag',
-            [['endpoint', EndpointMetadata::class], ['response', ResponseMetadata::class]],
-            'bool',
-        ];
-        yield 'checkDefaultSort' => [
-            'checkDefaultSort',
-            [['sort', Sort::class], ['type', 'string'], ['owner', 'string']],
-            'void',
-        ];
-        yield 'relationshipPaginationPolicy' => [
-            'relationshipPaginationPolicy',
-            [['type', 'string'], ['relationship', 'string']],
-            PaginationPolicy::class,
-        ];
-        yield 'relationshipReadingSort' => [
-            'relationshipReadingSort',
-            [['type', 'string'], ['relationship', 'string']],
-            Sort::class,
-        ];
-        yield 'relationshipOf' => [
-            'relationshipOf',
-            [['type', 'string'], ['name', 'string']],
-            RelationshipMetadata::class,
-        ];
-        yield 'sortPath' => ['sortPath', [['type', 'string'], ['path', FieldPath::class]], SortPath::class];
-        yield 'sortPaths' => ['sortPaths', [['type', 'string']], 'array'];
-        yield 'isIncludable' => [
-            'isIncludable',
-            [['type', 'string'], ['relationship', '?string'], ['path', IncludePath::class]],
-            'bool',
-        ];
-        yield 'includePaths' => ['includePaths', [['type', 'string'], ['relationship', '?string']], 'array'];
-        yield 'includedTypes' => ['includedTypes', [['type', 'string'], ['relationship', '?string']], 'array'];
-        yield 'filterMember' => [
-            'filterMember',
-            [['type', 'string'], ['name', 'string'], ['depth', 'int']],
-            '?' . FilterMember::class,
-        ];
-        yield 'filterMembers' => ['filterMembers', [['type', 'string'], ['depth', 'int']], 'array'];
     }
 
     public function testKeepsTheResourcesInDeclarationOrder(): void

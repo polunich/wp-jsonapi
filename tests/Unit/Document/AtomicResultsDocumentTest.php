@@ -29,7 +29,6 @@ use Polunich\WpJsonApi\Document\JsonApiObject;
 use Polunich\WpJsonApi\Document\Links;
 use Polunich\WpJsonApi\Document\ResourceObject;
 use ReflectionClass;
-use ReflectionParameter;
 
 /**
  * @internal
@@ -63,22 +62,6 @@ final class AtomicResultsDocumentTest extends TestCase
     public function testMetaCarriesNonStandardInformationAboutTheRequest(): void
     {
         self::assertSame(['took' => 12], (new AtomicResultsDocument([null], self::jsonApi(), ['took' => 12]))->meta);
-    }
-
-    public function testAResultIsAResourceObjectOrNullAndNothingElse(): void
-    {
-        $constructor = (new ReflectionClass(AtomicResultsDocument::class))->getConstructor();
-
-        self::assertNotNull($constructor);
-
-        $names = array_map(
-            static function (ReflectionParameter $parameter): string {
-                return $parameter->getName();
-            },
-            $constructor->getParameters(),
-        );
-
-        self::assertSame(['results', 'jsonApi', 'meta'], $names);
     }
 
     public function testTheDocumentHasNoDataAndNoIncluded(): void

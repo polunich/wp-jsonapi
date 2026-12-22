@@ -28,8 +28,9 @@ use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Query\ParameterFamily;
 
 /**
- * the query parameters one route reads, the language parameters aside:
- * the families `ParameterFamilies` assigns to it and the parameters it declares
+ * the query parameters one route decides on, the language parameters aside:
+ * it reads the families `ParameterFamilies` assigns to it
+ * and the parameters it declares, and refuses those in `$refused`
  *
  * @internal
  */
@@ -38,10 +39,14 @@ final readonly class RouteQuery
     /**
      * @param list<ParameterFamily>        $families in the order of the `ParameterFamily` cases
      * @param list<QueryParameterMetadata> $declared in declaration order
+     * @param list<string>                 $refused  parameters of WordPress
+     *                                               the route refuses
+     *                                               whatever their handling
      */
     public function __construct(
         public array $families,
         public array $declared,
+        public array $refused = [],
     ) {}
 
     /**
@@ -84,9 +89,18 @@ final readonly class RouteQuery
         );
     }
 
+    /**
+     * the envelope of WordPress holds JSON:API documents alone:
+     * a media response reaches WordPress as an `Http\Content`, a JSON one too,
+     * and the client would read an empty object in its place
+     */
     public static function ofEndpoint(EndpointMetadata $endpoint): self
     {
-        return new self(ParameterFamilies::processedByEndpoint($endpoint), $endpoint->queryParameters);
+        return new self(
+            ParameterFamilies::processedByEndpoint($endpoint),
+            $endpoint->queryParameters,
+            $endpoint->mediaResponses === [] ? [] : [WordPressQueryParameters::ENVELOPE],
+        );
     }
 
     /**
@@ -98,16 +112,6 @@ final readonly class RouteQuery
     }
 
     /**
-     * @return list<string> in declaration order
-     */
-    public function declaredNames(): array
-    {
-        return array_map(static function (QueryParameterMetadata $parameter): string {
-            return $parameter->name;
-        }, $this->declared);
-    }
-
-    /**
      * whether the base name is a family the route processes or a parameter it declares
      */
     public function reads(string $name): bool
@@ -115,6 +119,6 @@ final readonly class RouteQuery
         $family = ParameterFamily::tryFrom($name);
 
         return ($family !== null && in_array($family, $this->families, true))
-            || in_array($name, $this->declaredNames(), true);
+            || in_array($name, array_column($this->declared, 'name'), true);
     }
 }

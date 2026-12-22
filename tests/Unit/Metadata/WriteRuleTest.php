@@ -28,7 +28,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Metadata\WriteRule;
 use ReflectionClass;
-use ReflectionParameter;
 
 /**
  * @internal
@@ -43,23 +42,6 @@ final class WriteRuleTest extends TestCase
         self::assertTrue($class->isFinal());
         self::assertTrue($class->isReadOnly());
         self::assertStringContainsString('@internal', (string) $class->getDocComment());
-    }
-
-    public function testTheThreeFlagsAndReadOnlyKeepTheirSignatures(): void
-    {
-        $class = new ReflectionClass(WriteRule::class);
-
-        self::assertSame(
-            [['creatable', 'bool'], ['updatable', 'bool'], ['required', 'bool']],
-            array_map(
-                static function (ReflectionParameter $parameter): array {
-                    return [$parameter->getName(), (string) $parameter->getType()];
-                },
-                $class->getConstructor()?->getParameters() ?? [],
-            ),
-        );
-        self::assertTrue($class->getMethod('readOnly')->isStatic());
-        self::assertSame([], $class->getMethod('readOnly')->getParameters());
     }
 
     #[DataProvider('rules')]

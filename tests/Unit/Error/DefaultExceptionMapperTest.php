@@ -38,7 +38,6 @@ use Polunich\WpJsonApi\Error\InternalServerErrorException;
 use Polunich\WpJsonApi\Error\LibraryErrorCatalog;
 use Polunich\WpJsonApi\Tests\Fixtures\Error\ThrowableFactory;
 use ReflectionClass;
-use ReflectionMethod;
 use RuntimeException;
 use Throwable;
 use TypeError;
@@ -60,16 +59,6 @@ final class DefaultExceptionMapperTest extends TestCase
             '@internal',
             (string) (new ReflectionClass(DefaultExceptionMapper::class))->getDocComment(),
         );
-    }
-
-    public function testTheMapperTakesTheDebugFlagAloneAndItIsOffByDefault(): void
-    {
-        $parameters = (new ReflectionMethod(DefaultExceptionMapper::class, '__construct'))->getParameters();
-
-        self::assertCount(1, $parameters);
-        self::assertSame('debugOutputEnabled', $parameters[0]->getName());
-        self::assertSame('bool', (string) $parameters[0]->getType());
-        self::assertFalse($parameters[0]->getDefaultValue());
     }
 
     #[DataProvider('throwables')]

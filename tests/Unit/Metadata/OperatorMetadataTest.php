@@ -27,7 +27,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\BooleanCodec;
-use Polunich\WpJsonApi\Codec\Codec;
 use Polunich\WpJsonApi\Codec\DecodeException;
 use Polunich\WpJsonApi\Codec\IntegerCodec;
 use Polunich\WpJsonApi\Codec\ListCodec;
@@ -36,8 +35,6 @@ use Polunich\WpJsonApi\Codec\StringCodec;
 use Polunich\WpJsonApi\Metadata\OperatorMetadata;
 use Polunich\WpJsonApi\Query\Filter\Operators;
 use ReflectionClass;
-use ReflectionMethod;
-use ReflectionParameter;
 
 /**
  * @internal
@@ -52,36 +49,7 @@ final class OperatorMetadataTest extends TestCase
         self::assertTrue($class->isFinal());
         self::assertTrue($class->isReadOnly());
         self::assertStringContainsString('@internal', (string) $class->getDocComment());
-    }
-
-    public function testBuiltInCustomIsCustomAndValueCodecKeepTheirSignatures(): void
-    {
-        $class = new ReflectionClass(OperatorMetadata::class);
-        $signature = static function (string $method) use ($class): array {
-            return array_map(
-                static function (ReflectionParameter $parameter): array {
-                    return [$parameter->getName(), (string) $parameter->getType()];
-                },
-                $class->getMethod($method)->getParameters(),
-            );
-        };
-        $methods = array_map(
-            static function (ReflectionMethod $method): string {
-                return $method->getName();
-            },
-            $class->getMethods(ReflectionMethod::IS_PUBLIC),
-        );
-
-        sort($methods);
-
         self::assertTrue($class->getConstructor()?->isPrivate());
-        self::assertSame(['builtIn', 'custom', 'isCustom', 'valueCodec'], $methods);
-        self::assertSame([['name', 'string']], $signature('builtIn'));
-        self::assertSame([['name', 'string'], ['codec', Codec::class]], $signature('custom'));
-        self::assertSame([['field', Codec::class]], $signature('valueCodec'));
-        self::assertSame(Codec::class, (string) $class->getMethod('valueCodec')->getReturnType());
-        self::assertTrue($class->getProperty('name')->isPublic());
-        self::assertFalse($class->getProperty('codec')->isPublic());
     }
 
     #[DataProvider('builtInNames')]

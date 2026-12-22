@@ -51,6 +51,7 @@ use Polunich\WpJsonApi\Metadata\Endpoint\BodyShapeKind;
 use Polunich\WpJsonApi\Metadata\Endpoint\MediaBodyMetadata;
 use Polunich\WpJsonApi\Metadata\Endpoint\MediaBodyShapeKind;
 use Polunich\WpJsonApi\Metadata\EndpointMetadata;
+use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Metadata\ResourceRegistry;
 use Polunich\WpJsonApi\Metadata\RouteQuery;
 use Polunich\WpJsonApi\Operation\Linkage;
@@ -142,19 +143,25 @@ final readonly class EndpointParser
     }
 
     /**
-     * @param Negotiation $negotiation what `negotiate()` returned:
-     *                                 its requested profiles decide the default page strategy
+     * the profiles the request asks for decide the default page strategy
+     *
+     * @param Negotiation        $negotiation what `negotiate()` returned
+     * @param ParameterHandlings $handlings   those of this request
      *
      * @throws JsonApiException     400 with every problem of the query
      * @throws OutOfBoundsException when the root of the include paths or the type of the page
      *                              is not declared
      */
-    public function query(EndpointMetadata $endpoint, ServerRequest $request, Negotiation $negotiation): EndpointQuery
-    {
+    public function query(
+        EndpointMetadata $endpoint,
+        ServerRequest $request,
+        Negotiation $negotiation,
+        ParameterHandlings $handlings,
+    ): EndpointQuery {
         $errors = new ErrorList($this->statuses);
         $route = RouteQuery::ofEndpoint($endpoint);
 
-        $this->guard->check($request->query, $route, $errors);
+        $this->guard->check($request->query, $route, $handlings, $errors);
 
         $queryParameters = QueryParameterReader::read($request->query, $route->declared, $errors);
 

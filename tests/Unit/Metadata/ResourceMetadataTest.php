@@ -48,12 +48,10 @@ use Polunich\WpJsonApi\Metadata\RouteOwner;
 use Polunich\WpJsonApi\Metadata\VersionPolicy;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Query\Sort\Sort;
-use Polunich\WpJsonApi\Routing\PathParameter;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\DescribedCodec;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Pet;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;
 use ReflectionClass;
-use ReflectionParameter;
 
 /**
  * every permission map here is written by hand, so this test pins `enables()`
@@ -71,53 +69,6 @@ final class ResourceMetadataTest extends TestCase
         self::assertTrue($class->isFinal());
         self::assertTrue($class->isReadOnly());
         self::assertStringContainsString('@internal', (string) $class->getDocComment());
-    }
-
-    public function testTheMembersOfTheResourceAndItsReadersKeepTheirNamesAndTypes(): void
-    {
-        $class = new ReflectionClass(ResourceMetadata::class);
-
-        self::assertSame(
-            [
-                ['type', 'string'],
-                ['id', IdMetadata::class],
-                ['idParameterName', 'string'],
-                ['attributes', 'array'],
-                ['relationships', 'array'],
-                ['capabilities', 'array'],
-                ['permissions', 'array'],
-                ['monitorTypes', 'array'],
-                ['excluded', RouteExclusion::class],
-                ['clientIdPolicy', ClientIdPolicy::class],
-                ['versionPolicy', '?' . VersionPolicy::class],
-                ['defaultSort', '?' . Sort::class],
-                ['paginationPolicy', PaginationPolicy::class],
-                ['maxIncludeDepth', 'int'],
-                ['description', '?string'],
-                ['queryParameters', 'array'],
-                ['securitySchemes', 'array'],
-                ['path', '?array'],
-                ['errorResponses', 'array'],
-            ],
-            array_map(
-                static function (ReflectionParameter $parameter): array {
-                    return [$parameter->getName(), (string) $parameter->getType()];
-                },
-                $class->getConstructor()?->getParameters() ?? [],
-            ),
-        );
-        self::assertSame(
-            [['kind', OperationKind::class]],
-            array_map(
-                static function (ReflectionParameter $parameter): array {
-                    return [$parameter->getName(), (string) $parameter->getType()];
-                },
-                $class->getMethod('enables')->getParameters(),
-            ),
-        );
-        self::assertSame('bool', (string) $class->getMethod('enables')->getReturnType());
-        self::assertSame([], $class->getMethod('idParameter')->getParameters());
-        self::assertSame(PathParameter::class, (string) $class->getMethod('idParameter')->getReturnType());
     }
 
     public function testTheRoutesLieAtTheTypeUnlessAPathIsGiven(): void

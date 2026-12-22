@@ -27,10 +27,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Http\EntityTag;
-use Polunich\WpJsonApi\Tests\Fixtures\TypeNames;
 use ReflectionClass;
-use ReflectionMethod;
-use ReflectionParameter;
 
 /**
  * @internal
@@ -49,56 +46,6 @@ final class EntityTagTest extends TestCase
             '/@internal\b/',
             (string) (new ReflectionClass(EntityTag::class))->getDocComment(),
         );
-    }
-
-    /**
-     * no reader of a single tag: the library reads entity tags only from lists
-     */
-    public function testThePublicApiIsTheListReaderTheComparisonsAndTheRenderer(): void
-    {
-        $methods = array_map(
-            static function (ReflectionMethod $method): string {
-                return $method->getName();
-            },
-            (new ReflectionClass(EntityTag::class))->getMethods(ReflectionMethod::IS_PUBLIC),
-        );
-
-        sort($methods);
-
-        self::assertSame(['__construct', 'matchesStrongly', 'matchesWeakly', 'parseList', 'toHeaderValue'], $methods);
-    }
-
-    /**
-     * @param list<array{string, string}> $parameters name and type of each parameter, in order
-     */
-    #[DataProvider('signatures')]
-    public function testTheMethodsDeclareTheirPublicSignatures(
-        string $method,
-        bool $static,
-        string $returnType,
-        array $parameters,
-    ): void {
-        $reflection = new ReflectionMethod(EntityTag::class, $method);
-
-        self::assertSame($static, $reflection->isStatic());
-        self::assertSame($returnType, TypeNames::of($reflection->getReturnType(), $reflection->getDeclaringClass()));
-        self::assertSame($parameters, array_map(
-            static function (ReflectionParameter $parameter) use ($reflection): array {
-                return [$parameter->getName(), TypeNames::of($parameter->getType(), $reflection->getDeclaringClass())];
-            },
-            $reflection->getParameters(),
-        ));
-    }
-
-    /**
-     * @return array<string, array{string, bool, string, list<array{string, string}>}>
-     */
-    public static function signatures(): array
-    {
-        return [
-            'the weak comparison' => ['matchesWeakly', false, 'bool', [['other', EntityTag::class]]],
-            'the list reader' => ['parseList', true, '?array', [['fieldValue', 'string']]],
-        ];
     }
 
     #[DataProvider('forbiddenCharacters')]

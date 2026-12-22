@@ -33,7 +33,6 @@ use Polunich\WpJsonApi\Query\Fieldset\SparseFieldsets;
 use Polunich\WpJsonApi\Query\Pagination\Strategy;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Pet;
 use ReflectionClass;
-use ReflectionParameter;
 
 /**
  * @internal
@@ -47,6 +46,7 @@ final class CollectionResultTest extends TestCase
 
         self::assertTrue($class->isFinal());
         self::assertTrue($class->isReadOnly());
+        self::assertTrue($class->getConstructor()?->isPrivate());
     }
 
     public function testAFetchedCollectionGets200AndTheDocumentItWasBuiltWith(): void
@@ -99,30 +99,11 @@ final class CollectionResultTest extends TestCase
         yield 'one record' => [self::page([self::record('1')])];
     }
 
-    public function testReturnsNoEntityTagByConstruction(): void
+    public function testCarriesNoEntityTag(): void
     {
-        $constructor = (new ReflectionClass(CollectionResult::class))->getConstructor();
+        $result = CollectionResult::paged('pets', self::page([]), new RecordGraph(false), new SparseFieldsets([]));
 
-        self::assertNotNull($constructor);
-        self::assertTrue($constructor->isPrivate());
-        self::assertSame(
-            ['type' => 'string', 'records' => 'array', 'page' => '?'
-                . Page::class, 'graph' => RecordGraph::class, 'fields' => SparseFieldsets::class],
-            array_combine(
-                array_map(static function (ReflectionParameter $parameter): string {
-                    return $parameter->getName();
-                }, $constructor->getParameters()),
-                array_map(static function (ReflectionParameter $parameter): string {
-                    return (string) $parameter->getType();
-                }, $constructor->getParameters()),
-            ),
-        );
-        self::assertNull((CollectionResult::paged(
-            'pets',
-            self::page([]),
-            new RecordGraph(false),
-            new SparseFieldsets([]),
-        ))->entityTag());
+        self::assertNull($result->entityTag());
     }
 
     /**

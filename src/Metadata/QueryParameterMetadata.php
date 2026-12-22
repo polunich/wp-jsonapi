@@ -38,7 +38,7 @@ final readonly class QueryParameterMetadata
      *
      * @throws InvalidArgumentException when the name is no legal member name,
      *                                  names a family of the specification,
-     *                                  or is one WordPress reads
+     *                                  or is `rest_route`
      */
     public function __construct(
         public string $name,

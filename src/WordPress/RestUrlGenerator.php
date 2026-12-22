@@ -24,7 +24,7 @@ namespace Polunich\WpJsonApi\WordPress;
 
 use Closure;
 use Override;
-use Polunich\WpJsonApi\Metadata\WordPressReservedParameters;
+use Polunich\WpJsonApi\Metadata\WordPressQueryParameters;
 use Polunich\WpJsonApi\Routing\UrlGenerator;
 
 /**
@@ -85,6 +85,6 @@ final readonly class RestUrlGenerator implements UrlGenerator
         $arguments = [];
         parse_str((string) parse_url($url, PHP_URL_QUERY), $arguments);
 
-        return array_key_exists(WordPressReservedParameters::REST_ROUTE, $arguments);
+        return array_key_exists(WordPressQueryParameters::REST_ROUTE, $arguments);
     }
 }

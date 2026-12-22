@@ -15,6 +15,7 @@ return (new PhpCsFixer\Config())
         // its default `extra` collapses blank lines to one, as PER-CS 3 requires in the file header
         'no_extra_blank_lines' => true,
         'global_namespace_import' => ['import_classes' => true, 'import_constants' => null, 'import_functions' => null],
+        'no_unused_imports' => true,
         'ordered_imports' => ['sort_algorithm' => 'alpha', 'case_sensitive' => false, 'imports_order' => null],
     ])
     ->setFinder($finder);

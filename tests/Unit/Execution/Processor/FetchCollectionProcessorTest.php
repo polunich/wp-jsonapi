@@ -56,8 +56,6 @@ use Polunich\WpJsonApi\Query\Pagination\Cursor;
 use Polunich\WpJsonApi\Query\Pagination\PageRequest;
 use Polunich\WpJsonApi\Query\Pagination\Strategy;
 use Polunich\WpJsonApi\Query\Sort\Sort;
-use Polunich\WpJsonApi\Store\CollectionReader;
-use Polunich\WpJsonApi\Store\RelatedLoader;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\BoundImplementations;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Pet;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;

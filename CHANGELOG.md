@@ -3,9 +3,56 @@
 all notable changes to this project are documented in this file, in the format of
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). the project follows semantic
 versioning, and a breaking change is a change to the public API that README.md defines under
-"versioning": every class, interface, enum and trait of the library without the `@internal` tag.
+"versioning": every class, interface, enum and trait of the library without the `@internal` tag,
+and the filter the library applies.
 
 ## [unreleased]
+
+## [1.3.0] - 2026-12-22
+
+### added
+
+- `queryParameterHandling()` of `ApiBuilder` sets whether a query parameter a route does not declare
+  passes, stands on the links or gets 400, for a parameter of WordPress and of another plugin alike.
+- the filter `polunich_wp_jsonapi_query_parameter_handling` changes the same handlings of an API
+  for the site and the other plugins.
+  under either no link carries a nonce, the key of a security scheme or `_method`,
+  and `rest_route` always passes.
+
+### changed
+
+- no link carries the key of a security scheme with `in` `query`, nor `customize_preview_nonce`,
+  a nonce of WordPress: a URL is shared, logged and stored where a credential must not be.
+  the self link and the pagination links of a route that declares such a parameter carried it.
+  a client of such a route adds its key to each link it follows, as it sends a header field;
+  without the key the route responds with 400 where it requires the parameter,
+  and reads the request as one without a key where it does not.
+
+### fixed
+
+- a request may carry the key of a declared security scheme with `type` `apiKey` and `in` `query`,
+  which a route that does not declare the parameter refused with 400 `unsupported_query_parameter`.
+- a response wrapped by `_jsonp` is sent as `application/javascript`:
+  it carried the media type of JSON:API, under which a browser runs no script.
+- a request may carry the query parameters WordPress adds to it by itself,
+  which every route refused with 400 `unsupported_query_parameter`:
+  `_locale`, which `wp.apiFetch` adds to every request,
+  `wp_theme_preview` of a site editor preview, the `customize_*` parameters of a customizer preview,
+  and `doing_wp_cron`, which the redirect of `ALTERNATE_WP_CRON` adds.
+  the top-level self link and the pagination links of the primary data carry
+  `_locale`, `wp_theme_preview`, `customize_changeset_uuid`, `customize_autosaved` and `customize_theme`,
+  since WordPress generates the response from them.
+- an ajax request of a customizer preview with unsaved changes is read as its caller wrote it:
+  the script of WordPress sends it as a POST and appends the changes to its body,
+  so a GET got 415, and the body of a write was no JSON:API document.
+- a security scheme with `in` `query` whose `name` is missing, empty or taken fails the API build:
+  by a family of JSON:API, `rest_route`, a language parameter
+  or a parameter WordPress reads for another purpose, such as `_method`.
+  the contract listed a key no request could send.
+- a language parameter named `customize_preview_nonce`, a nonce of WordPress, is refused,
+  since the links carry the language parameter.
+- `_fields` in the body of a request has no effect on the response:
+  WordPress reduced the document to the fields it named, though the query parameter gets 400.
 
 ## [1.2.0] - 2026-12-13
 
@@ -114,7 +161,8 @@ versioning, and a breaking change is a change to the public API that README.md d
 - the contract command line, `vendor/bin/wp-jsonapi openapi build` and `check`, and PHPUnit
   assertions that validate a response against the committed contract.
 
-[unreleased]: https://github.com/polunich/wp-jsonapi/compare/v1.2.0...HEAD
+[unreleased]: https://github.com/polunich/wp-jsonapi/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/polunich/wp-jsonapi/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/polunich/wp-jsonapi/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/polunich/wp-jsonapi/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/polunich/wp-jsonapi/releases/tag/v1.0.0

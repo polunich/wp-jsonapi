@@ -43,6 +43,7 @@ use Polunich\WpJsonApi\Metadata\ApiMetadata;
 use Polunich\WpJsonApi\Metadata\Capability;
 use Polunich\WpJsonApi\Metadata\IdMetadata;
 use Polunich\WpJsonApi\Metadata\PaginationPolicy;
+use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Metadata\QueryParameterMetadata;
 use Polunich\WpJsonApi\Metadata\RelationshipUpdate;
 use Polunich\WpJsonApi\Metadata\ResourceRegistry;
@@ -920,7 +921,7 @@ final class OperationParserTest extends TestCase
 
         return new OperationParser(
             $resources,
-            new QueryParameterGuard([]),
+            new QueryParameterGuard(),
             new CollectionReadingParser(
                 new FilterParser($api),
                 new SortParser($resources),
@@ -1058,6 +1059,7 @@ final class OperationParserTest extends TestCase
             $target,
             $negotiation,
             (new AcceptLanguageParser())->parse($request->headers->line('Accept-Language')),
+            ParameterHandlings::ofWordPress(),
         );
     }
 

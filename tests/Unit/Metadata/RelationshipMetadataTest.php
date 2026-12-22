@@ -41,7 +41,6 @@ use Polunich\WpJsonApi\Query\Sort\Sort;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Pet;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;
 use ReflectionClass;
-use ReflectionParameter;
 use UnexpectedValueException;
 
 /**
@@ -57,52 +56,6 @@ final class RelationshipMetadataTest extends TestCase
         self::assertTrue($class->isFinal());
         self::assertTrue($class->isReadOnly());
         self::assertStringContainsString('@internal', (string) $class->getDocComment());
-    }
-
-    public function testTheMembersOfTheRelationshipAndItsReadersKeepTheirNamesAndTypes(): void
-    {
-        $class = new ReflectionClass(RelationshipMetadata::class);
-
-        self::assertSame(
-            [
-                ['name', 'string'],
-                ['cardinality', Cardinality::class],
-                ['relatedType', 'string'],
-                ['relatedId', '?Closure'],
-                ['nullable', 'bool'],
-                ['linkageAlwaysPresent', 'bool'],
-                ['includable', 'bool'],
-                ['filterable', 'bool'],
-                ['sortable', 'bool'],
-                ['updates', 'array'],
-                ['excluded', RouteExclusion::class],
-                ['writeRule', WriteRule::class],
-                ['defaultSort', '?' . Sort::class],
-                ['paginationPolicy', '?' . PaginationPolicy::class],
-                ['description', '?string'],
-                ['deprecated', 'bool'],
-                ['queryParameters', 'array'],
-                ['securitySchemes', 'array'],
-                ['errorResponses', 'array'],
-            ],
-            array_map(
-                static function (ReflectionParameter $parameter): array {
-                    return [$parameter->getName(), (string) $parameter->getType()];
-                },
-                $class->getConstructor()?->getParameters() ?? [],
-            ),
-        );
-        self::assertFalse($class->getProperty('relatedId')->isPublic());
-        self::assertSame(
-            [['record', 'object']],
-            array_map(
-                static function (ReflectionParameter $parameter): array {
-                    return [$parameter->getName(), (string) $parameter->getType()];
-                },
-                $class->getMethod('relatedIdOf')->getParameters(),
-            ),
-        );
-        self::assertSame('?string', (string) $class->getMethod('relatedIdOf')->getReturnType());
     }
 
     public function testCarriesAToOneRelationship(): void

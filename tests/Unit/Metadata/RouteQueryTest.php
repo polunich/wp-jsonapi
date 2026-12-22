@@ -28,6 +28,7 @@ use Polunich\WpJsonApi\Codec\StringCodec;
 use Polunich\WpJsonApi\Metadata\AtomicRoute;
 use Polunich\WpJsonApi\Metadata\AtomicRouteMetadata;
 use Polunich\WpJsonApi\Metadata\Capability;
+use Polunich\WpJsonApi\Metadata\Endpoint\MediaResponseMetadata;
 use Polunich\WpJsonApi\Metadata\Endpoint\ResponseMetadata;
 use Polunich\WpJsonApi\Metadata\Endpoint\ResponseShapeKind;
 use Polunich\WpJsonApi\Metadata\EndpointRoute;
@@ -62,7 +63,7 @@ final class RouteQueryTest extends TestCase
         $route = RouteQuery::ofKind(OperationKind::FetchCollection, 'pets', null, self::registry());
 
         self::assertSame(ParameterFamilies::processedBy(OperationKind::FetchCollection, null), $route->families);
-        self::assertSame(['nearBy'], $route->declaredNames());
+        self::assertSame(['nearBy'], array_column($route->declared, 'name'));
     }
 
     public function testARouteOfARelationshipReadsTheFamiliesOfItsCardinalityAndWhatTheRelationshipDeclares(): void
@@ -70,7 +71,7 @@ final class RouteQueryTest extends TestCase
         $route = RouteQuery::ofKind(OperationKind::FetchRelationship, 'pets', 'orders', self::registry());
 
         self::assertSame([ParameterFamily::Page, ParameterFamily::Include, ParameterFamily::Fields], $route->families);
-        self::assertSame(['placedSince'], $route->declaredNames());
+        self::assertSame(['placedSince'], array_column($route->declared, 'name'));
     }
 
     public function testAnEndpointReadsTheFamiliesOfItsResponsesAndItsOwnParameters(): void
@@ -130,6 +131,26 @@ final class RouteQueryTest extends TestCase
         self::assertFalse($route->reads('fields'));
         self::assertFalse($route->reads('uiLocale'));
         self::assertFalse($route->reads('_method'));
+    }
+
+    /**
+     * the envelope is JSON, and a media response, a JSON one too,
+     * reaches WordPress as a content
+     */
+    public function testAnEndpointWithAMediaResponseAloneRefusesTheEnvelope(): void
+    {
+        $csv = new MediaResponseMetadata(MediaResponseMetadata::mediaType('text/csv', 'the export'), null);
+
+        self::assertSame(
+            ['_envelope'],
+            RouteQuery::ofEndpoint(Samples::endpoint(method: 'GET', mediaResponses: [$csv]))->refused,
+        );
+        self::assertSame([], RouteQuery::ofEndpoint(Samples::endpoint())->refused);
+        self::assertSame([], RouteQuery::ofAtomicRoute()->refused);
+        self::assertSame(
+            [],
+            RouteQuery::ofKind(OperationKind::FetchCollection, 'pets', null, self::registry())->refused,
+        );
     }
 
     private static function registry(): ResourceRegistry

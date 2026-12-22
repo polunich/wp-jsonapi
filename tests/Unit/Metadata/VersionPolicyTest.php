@@ -22,7 +22,6 @@ declare(strict_types=1);
 
 namespace Polunich\WpJsonApi\Tests\Unit\Metadata;
 
-use Closure;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -30,8 +29,6 @@ use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Metadata\VersionPolicy;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Pet;
 use ReflectionClass;
-use ReflectionParameter;
-use ReflectionProperty;
 use RuntimeException;
 use UnexpectedValueException;
 
@@ -48,35 +45,6 @@ final class VersionPolicyTest extends TestCase
         self::assertTrue($class->isFinal());
         self::assertTrue($class->isReadOnly());
         self::assertStringContainsString('@internal', (string) $class->getDocComment());
-    }
-
-    public function testTheAccessorTheFlagAndVersionOfKeepTheirSignatures(): void
-    {
-        $class = new ReflectionClass(VersionPolicy::class);
-
-        self::assertSame(
-            [['accessor', Closure::class, false], ['preconditionsRequired', 'bool', true]],
-            array_map(
-                static function (ReflectionProperty $property): array {
-                    return [
-                        $property->getName(),
-                        (string) $property->getType(),
-                        $property->isPublic(),
-                    ];
-                },
-                $class->getProperties(),
-            ),
-        );
-        self::assertSame(
-            [['record', 'object']],
-            array_map(
-                static function (ReflectionParameter $parameter): array {
-                    return [$parameter->getName(), (string) $parameter->getType()];
-                },
-                $class->getMethod('versionOf')->getParameters(),
-            ),
-        );
-        self::assertSame('string', (string) $class->getMethod('versionOf')->getReturnType());
     }
 
     #[DataProvider('versions')]

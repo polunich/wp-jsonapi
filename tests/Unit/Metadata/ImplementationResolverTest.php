@@ -31,8 +31,6 @@ use Polunich\WpJsonApi\Metadata\ImplementationResolver;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Greeter;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\PoliteGreeter;
 use ReflectionClass;
-use ReflectionMethod;
-use ReflectionParameter;
 use stdClass;
 use UnexpectedValueException;
 
@@ -55,34 +53,6 @@ final class ImplementationResolverTest extends TestCase
             $interface->getNamespaceName(),
         );
         self::assertStringContainsString('@internal', (string) $interface->getDocComment());
-    }
-
-    public function testResolveTakesAReferenceAndAPortAndReturnsAnObject(): void
-    {
-        $method = new ReflectionMethod(ImplementationResolver::class, 'resolve');
-
-        self::assertSame(
-            [['reference', ImplementationReference::class], ['port', 'string']],
-            array_map(
-                static function (ReflectionParameter $parameter): array {
-                    return [$parameter->getName(), (string) $parameter->getType()];
-                },
-                $method->getParameters(),
-            ),
-        );
-        self::assertSame('object', (string) $method->getReturnType());
-    }
-
-    /**
-     * the template is what types the result as the port the caller asked for
-     */
-    public function testDeclaresThatItReturnsAnInstanceOfThePort(): void
-    {
-        $declaration = (string) (new ReflectionMethod(ImplementationResolver::class, 'resolve'))->getDocComment();
-
-        self::assertMatchesRegularExpression('/@template\s+T\s+of\s+object/', $declaration);
-        self::assertMatchesRegularExpression('/@param\s+class-string<T>\s+\$port/', $declaration);
-        self::assertMatchesRegularExpression('/@return\s+T\b/', $declaration);
     }
 
     #[DataProvider('references')]

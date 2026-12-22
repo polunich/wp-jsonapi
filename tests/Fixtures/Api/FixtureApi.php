@@ -51,6 +51,8 @@ use Polunich\WpJsonApi\JsonApi;
 use Polunich\WpJsonApi\Metadata\ApiMetadata;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Server\Server;
+use Polunich\WpJsonApi\Tests\Fixtures\Metadata\UnchangedHandlings;
+use Polunich\WpJsonApi\WordPress\PhpFileOpener;
 use Polunich\WpJsonApi\WordPress\RestUrlGenerator;
 use Psr\Log\LoggerInterface;
 use ReflectionProperty;
@@ -462,8 +464,10 @@ final class FixtureApi
             new RestUrlGenerator(self::REST_NAMESPACE, static function (string $path): string {
                 return self::REST_ROOT . $path;
             }),
+            new PhpFileOpener(),
             PetsApi::identity($authenticated),
             PetsApi::challengeProvider($challenges),
+            new UnchangedHandlings(),
             null,
             null,
             self::exceptionMappers(),

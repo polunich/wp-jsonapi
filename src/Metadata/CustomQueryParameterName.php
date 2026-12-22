@@ -36,7 +36,11 @@ use Polunich\WpJsonApi\Text\Printable;
  * and also contains at least one non a-z character".
  * an API may waive the non a-z character, so `check()` leaves it to `isReservedByJsonApi()`
  * and refuses the families of the specification, which that character alone would keep out.
- * it also refuses the names `WordPressReservedParameters` lists
+ * it also refuses `rest_route`,
+ * which names the route on a site without pretty permalinks.
+ * of the other names in `WordPressQueryParameters`,
+ * one with a leading low line is no legal member name,
+ * and an API may declare the rest and read them beside WordPress
  *
  * @internal
  */
@@ -45,7 +49,7 @@ final readonly class CustomQueryParameterName
     /**
      * @throws InvalidArgumentException when the name is no legal member name,
      *                                  names a family of the specification,
-     *                                  or is one WordPress reads
+     *                                  or is `rest_route`
      */
     public static function check(string $name): void
     {
@@ -64,9 +68,9 @@ final readonly class CustomQueryParameterName
             ));
         }
 
-        if (WordPressReservedParameters::isReserved($name)) {
+        if ($name === WordPressQueryParameters::REST_ROUTE) {
             throw new InvalidArgumentException(sprintf(
-                'the query parameter "%s" is one WordPress reads itself before the library reads the request',
+                'the query parameter "%s" names the route of a request on a site without pretty permalinks',
                 $name,
             ));
         }

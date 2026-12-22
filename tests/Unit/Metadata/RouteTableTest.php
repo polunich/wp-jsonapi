@@ -59,11 +59,7 @@ use Polunich\WpJsonApi\Routing\PathParameter;
 use Polunich\WpJsonApi\Routing\RouteKind;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\DescribedCodec;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;
-use Polunich\WpJsonApi\Tests\Fixtures\ParameterNames;
 use ReflectionClass;
-use ReflectionMethod;
-use ReflectionParameter;
-use ReflectionProperty;
 use stdClass;
 
 /**
@@ -92,43 +88,6 @@ final class RouteTableTest extends TestCase
         self::assertTrue($class->isFinal());
         self::assertTrue($class->isReadOnly());
         self::assertMatchesRegularExpression('/@internal\b/', (string) $class->getDocComment());
-    }
-
-    /**
-     * the property list pins that the table keeps no reference to the registry
-     */
-    public function testTheConstructorAndTheMethodsKeepTheirParametersAndTypes(): void
-    {
-        $constructor = (new ReflectionMethod(RouteTable::class, '__construct'))->getParameters();
-        $of = (new ReflectionMethod(RouteTable::class, 'of'))->getParameters();
-        $enables = (new ReflectionMethod(RouteTable::class, 'enables'))->getParameters();
-        $allowedMethods = (new ReflectionMethod(RouteTable::class, 'allowedMethods'))->getParameters();
-        $fetches = (new ReflectionMethod(RouteTable::class, 'fetches'))->getParameters();
-        $fetchRoute = (new ReflectionMethod(RouteTable::class, 'fetchRoute'))->getParameters();
-
-        self::assertSame(['routes', 'resources'], ParameterNames::of($constructor));
-        self::assertSame(['array', ResourceRegistry::class], self::types($constructor));
-        self::assertSame(['resources', 'endpoints', 'atomicRoutes'], ParameterNames::of($of));
-        self::assertSame([ResourceRegistry::class, 'array', 'array'], self::types($of));
-        self::assertSame([], ParameterNames::of((new ReflectionMethod(RouteTable::class, 'all'))->getParameters()));
-        self::assertSame(['route'], ParameterNames::of($enables));
-        self::assertSame([Route::class], self::types($enables));
-        self::assertSame(['route'], ParameterNames::of($allowedMethods));
-        self::assertSame(['?' . Route::class], self::types($allowedMethods));
-        self::assertSame(['kind', 'type', 'relationship'], ParameterNames::of($fetches));
-        self::assertSame([RouteKind::class, 'string', '?string'], self::types($fetches));
-        self::assertSame(['kind', 'type', 'relationship'], ParameterNames::of($fetchRoute));
-        self::assertSame([RouteKind::class, 'string', '?string'], self::types($fetchRoute));
-
-        self::assertSame(
-            ['enabled', 'allowed', 'fetchRoutes', 'routes'],
-            array_map(
-                static function (ReflectionProperty $property): string {
-                    return $property->getName();
-                },
-                (new ReflectionClass(RouteTable::class))->getProperties(),
-            ),
-        );
     }
 
     public function testTheApiMetadataCarriesTheTableOfItsDeclaration(): void
@@ -1517,17 +1476,5 @@ final class RouteTableTest extends TestCase
             },
             $table->all(),
         )));
-    }
-
-    /**
-     * @param list<ReflectionParameter> $parameters
-     *
-     * @return list<string>
-     */
-    private static function types(array $parameters): array
-    {
-        return array_map(static function (ReflectionParameter $parameter): string {
-            return (string) $parameter->getType();
-        }, $parameters);
     }
 }

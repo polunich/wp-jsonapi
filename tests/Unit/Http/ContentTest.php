@@ -25,9 +25,13 @@ namespace Polunich\WpJsonApi\Tests\Unit\Http;
 use ArrayIterator;
 use Generator;
 use InvalidArgumentException;
+use LogicException;
+use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Http\Content;
+use Polunich\WpJsonApi\Http\FileOpener;
+use Polunich\WpJsonApi\Tests\Fixtures\Http\InMemoryFileOpener;
 use ReflectionClass;
 use RuntimeException;
 use UnexpectedValueException;
@@ -68,44 +72,58 @@ final class ContentTest extends TestCase
         $content = Content::bytes("id,name\n1,Rex\n");
 
         self::assertSame(14, $content->size());
-        self::assertSame(["id,name\n1,Rex\n"], iterator_to_array($content->pieces(), false));
+        self::assertSame(["id,name\n1,Rex\n"], self::piecesOf($content));
     }
 
     public function testAFileIsReadInPiecesAndClosedOnceWritten(): void
     {
-        $path = $this->file(str_repeat('a', 40000));
-        $content = Content::file($path);
+        $files = new class implements FileOpener {
+            /** @var resource|null */
+            public mixed $opened = null;
+
+            /**
+             * @return resource
+             */
+            #[Override]
+            public function open(string $path): mixed
+            {
+                return $this->opened = (new InMemoryFileOpener(['/rex.pdf' => str_repeat('a', 40000)]))->open($path);
+            }
+        };
+        $content = Content::file('/rex.pdf');
 
         self::assertNull($content->size(), 'the size of a file is known once it is opened');
 
-        $content->open();
+        $content->open($files);
 
-        self::assertSame(40000, $content->size());
+        self::assertTrue(is_resource($files->opened));
 
         $pieces = iterator_to_array($content->pieces(), false);
 
         self::assertSame([16384, 16384, 7232], array_map(strlen(...), $pieces));
         self::assertSame(str_repeat('a', 40000), implode('', $pieces));
-        self::assertNull($content->size(), 'the file is closed');
+        self::assertFalse(is_resource($files->opened), 'the file is closed');
     }
 
     public function testAFileThatCannotBeOpenedFailsWhenTheContentIsOpened(): void
     {
-        $content = Content::file($this->directory . '/missing.pdf');
+        $content = Content::file('/missing.pdf');
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('the content file "' . $this->directory . '/missing.pdf" cannot be opened for'
-            . ' reading: ');
+        $this->expectExceptionMessage('no file lies at "/missing.pdf"');
 
-        $content->open();
+        $content->open(new InMemoryFileOpener());
     }
 
-    public function testADirectoryIsNoFileToOpen(): void
+    /**
+     * reading cannot open a file, since `open()` alone is given the file opener
+     */
+    public function testAContentThatWasNotOpenedIsNotRead(): void
     {
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('the content file "' . $this->directory . '" cannot be opened for reading');
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('a content is read once it is opened, and this one was not opened');
 
-        Content::file($this->directory)->open();
+        iterator_to_array(Content::bytes('Rex')->pieces(), false);
     }
 
     public function testAStreamIsReadFromItsPositionOnAndClosed(): void
@@ -116,7 +134,7 @@ final class ContentTest extends TestCase
         $content = Content::stream($stream);
 
         self::assertSame(6, $content->size());
-        self::assertSame('456789', implode('', iterator_to_array($content->pieces(), false)));
+        self::assertSame('456789', implode('', self::piecesOf($content)));
         self::assertFalse(is_resource($stream), 'the library closes the stream it was handed');
     }
 
@@ -130,7 +148,7 @@ final class ContentTest extends TestCase
         $content = Content::stream($stream);
 
         self::assertNull($content->size());
-        self::assertSame('Rex', implode('', iterator_to_array($content->pieces(), false)));
+        self::assertSame('Rex', implode('', self::piecesOf($content)));
     }
 
     public function testAValueThatIsNoStreamIsRefused(): void
@@ -167,7 +185,7 @@ final class ContentTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('the content stream was closed before the response was written');
 
-        $content->open();
+        $content->open(new InMemoryFileOpener());
     }
 
     public function testChunksRunToTheirFirstPieceWhenOpenedAndGoOnFromThere(): void
@@ -183,7 +201,7 @@ final class ContentTest extends TestCase
             yield "1,Rex\n";
         })());
 
-        $content->open();
+        $content->open(new InMemoryFileOpener());
 
         self::assertSame(['header'], $ran);
         self::assertNull($content->size());
@@ -203,14 +221,14 @@ final class ContentTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('the orders cannot be read');
 
-        $content->open();
+        $content->open(new InMemoryFileOpener());
     }
 
     public function testChunksOfAnArrayOrAnyTraversableAreWritten(): void
     {
-        self::assertSame(['a', 'b'], iterator_to_array(Content::chunks(['a', 'b'])->pieces(), false));
-        self::assertSame(['c'], iterator_to_array(Content::chunks(new ArrayIterator(['c']))->pieces(), false));
-        self::assertSame([], iterator_to_array(Content::chunks([])->pieces(), false));
+        self::assertSame(['a', 'b'], self::piecesOf(Content::chunks(['a', 'b'])));
+        self::assertSame(['c'], self::piecesOf(Content::chunks(new ArrayIterator(['c']))));
+        self::assertSame([], self::piecesOf(Content::chunks([])));
     }
 
     public function testAChunkThatIsNoStringIsRefused(): void
@@ -218,7 +236,7 @@ final class ContentTest extends TestCase
         $this->expectException(UnexpectedValueException::class);
         $this->expectExceptionMessage('a chunk of a content is a string, got int');
 
-        iterator_to_array(Content::chunks(['a', 1])->pieces(), false);
+        self::piecesOf(Content::chunks(['a', 1]));
     }
 
     public function testAFirstChunkThatIsNoStringFailsWhenOpened(): void
@@ -226,7 +244,7 @@ final class ContentTest extends TestCase
         $this->expectException(UnexpectedValueException::class);
         $this->expectExceptionMessage('a chunk of a content is a string, got null');
 
-        Content::chunks([null])->open();
+        Content::chunks([null])->open(new InMemoryFileOpener());
     }
 
     public function testClosingAContentNeverWrittenClosesItsStream(): void
@@ -250,6 +268,16 @@ final class ContentTest extends TestCase
         unset($content);
 
         self::assertFalse(is_resource($stream));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function piecesOf(Content $content): array
+    {
+        $content->open(new InMemoryFileOpener());
+
+        return iterator_to_array($content->pieces(), false);
     }
 
     private function file(string $bytes): string

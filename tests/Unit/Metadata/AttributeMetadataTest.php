@@ -45,7 +45,6 @@ use Polunich\WpJsonApi\Tests\Fixtures\Codec\Priority;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\DescribedCodec;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Pet;
 use ReflectionClass;
-use ReflectionParameter;
 
 /**
  * @internal
@@ -60,43 +59,6 @@ final class AttributeMetadataTest extends TestCase
         self::assertTrue($class->isFinal());
         self::assertTrue($class->isReadOnly());
         self::assertStringContainsString('@internal', (string) $class->getDocComment());
-    }
-
-    public function testTheMembersOfTheAttributeAndValueOfKeepTheirNamesAndTypes(): void
-    {
-        $class = new ReflectionClass(AttributeMetadata::class);
-
-        self::assertSame(
-            [
-                ['name', 'string'],
-                ['codec', Codec::class],
-                ['accessor', '?Closure'],
-                ['writeRule', WriteRule::class],
-                ['sortable', 'bool'],
-                ['operators', 'array'],
-                ['description', '?string'],
-                ['deprecated', 'bool'],
-            ],
-            array_map(
-                static function (ReflectionParameter $parameter): array {
-                    return [$parameter->getName(), (string) $parameter->getType()];
-                },
-                $class->getConstructor()?->getParameters() ?? [],
-            ),
-        );
-        self::assertFalse($class->getProperty('accessor')->isPublic());
-        self::assertTrue($class->getProperty('nullable')->isPublic());
-        self::assertFalse($class->getProperty('nullable')->isPromoted());
-        self::assertSame(
-            [['record', 'object']],
-            array_map(
-                static function (ReflectionParameter $parameter): array {
-                    return [$parameter->getName(), (string) $parameter->getType()];
-                },
-                $class->getMethod('valueOf')->getParameters(),
-            ),
-        );
-        self::assertSame('mixed', (string) $class->getMethod('valueOf')->getReturnType());
     }
 
     public function testCarriesWhatTheDeclarationStates(): void

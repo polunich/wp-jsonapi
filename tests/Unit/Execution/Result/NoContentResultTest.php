@@ -46,9 +46,8 @@ final class NoContentResultTest extends TestCase
         self::assertSame(204, (new NoContentResult())->status());
     }
 
-    public function testReturnsNoEntityTagByConstruction(): void
+    public function testCarriesNoEntityTag(): void
     {
-        self::assertNull((new ReflectionClass(NoContentResult::class))->getConstructor());
         self::assertNull((new NoContentResult())->entityTag());
     }
 

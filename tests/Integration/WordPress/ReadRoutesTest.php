@@ -296,13 +296,76 @@ final class ReadRoutesTest extends WordPressTestCase
     /**
      * WordPress applies `_fields` after dispatch; the library refuses it as an unknown parameter
      */
-    public function testAReservedParameterOfWordPressThatChangesTheResponseIsRefused(): void
+    public function testAParameterOfWordPressThatChangesTheResponseIsRefused(): void
     {
         $response = self::send('GET', '/pets', ['_fields' => 'id']);
 
         self::assertSame(400, $response->status, $response->body);
         self::assertSame('_fields', $response->member('errors', 0, 'source', 'parameter'));
         self::assertMatchesContract($response, '/pets', 'GET');
+    }
+
+    /**
+     * `apiFetch` adds `_locale=user` to every request
+     * and names JSON in `Accept`, with any other media type at a lower weight
+     */
+    public function testARequestOfTheScriptClientOfWordPressIsRead(): void
+    {
+        $response = self::send(
+            'GET',
+            '/pets',
+            ['page' => ['size' => '2'], '_locale' => 'user'],
+            ['accept' => 'application/json, */*;q=0.1'],
+        );
+
+        self::assertSame(200, $response->status, $response->body);
+        self::assertMatchesContract($response, '/pets', 'GET');
+
+        foreach (['self', 'next'] as $name) {
+            $link = $response->member('links', $name);
+
+            self::assertIsString($link);
+            self::assertStringContainsString('_locale=user', $link);
+            self::assertFetchable($link);
+        }
+
+        foreach (self::links($response) as $link) {
+            self::assertStringNotContainsString('_locale', $link);
+        }
+    }
+
+    /**
+     * the scripts of a preview and the redirect of alternate cron
+     * add these to a request of the site
+     *
+     * @param array<string, string> $query
+     */
+    #[DataProvider('parametersWordPressAdds')]
+    public function testAParameterWordPressAddsToARequestIsNoError(array $query): void
+    {
+        foreach (['/pets', '/pets/1', '/pets/1/orders', '/pets/1/relationships/orders', '/stats'] as $path) {
+            $response = self::send('GET', $path, $query);
+
+            self::assertSame(200, $response->status, $path . "\n" . $response->body);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>}>
+     */
+    public static function parametersWordPressAdds(): iterable
+    {
+        yield 'a theme preview of the site editor' => [
+            ['wp_theme_preview' => 'twentytwentyfive', '_locale' => 'user'],
+        ];
+        yield 'a preview of the customizer' => [[
+            'customize_changeset_uuid' => '5f0b8a52-3c1e-4d53-9a53-0f2f5c1c8f10',
+            'customize_autosaved' => 'on',
+            'customize_theme' => 'twentytwentyfive',
+            'customize_messenger_channel' => 'preview-0',
+            'customize_preview_nonce' => 'def456',
+        ]];
+        yield 'alternate cron' => [['doing_wp_cron' => '1767225600.0000000000000000000000']];
     }
 
     /**

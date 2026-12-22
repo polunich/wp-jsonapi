@@ -32,6 +32,7 @@ use Polunich\WpJsonApi\Http\Response;
 use Polunich\WpJsonApi\Http\ServerRequest;
 use Polunich\WpJsonApi\Localization\ContentLanguage;
 use Polunich\WpJsonApi\Metadata\AtomicRoute;
+use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Parsing\AtomicParser;
 use Polunich\WpJsonApi\Parsing\CursorProfile;
 use Polunich\WpJsonApi\Parsing\LanguageReader;
@@ -70,6 +71,7 @@ final readonly class AtomicPipeline
      *
      * @param Negotiation          $negotiation     what `negotiate()` returned
      * @param list<SecurityScheme> $securitySchemes those of the route, which a 401 challenges
+     * @param ParameterHandlings   $handlings       those of this request
      *
      * @throws JsonApiException every problem of the query or the document,
      *                          and the 412 of any If-Match: the route addresses no representation
@@ -81,11 +83,12 @@ final readonly class AtomicPipeline
         ServerRequest $request,
         Negotiation $negotiation,
         array $securitySchemes,
+        ParameterHandlings $handlings,
     ): Response {
         $preferences = $this->languageReader->read($request);
         $contentLanguage = $this->contentLanguage?->negotiate($preferences);
 
-        $fields = $this->parser->checkQuery($request);
+        $fields = $this->parser->checkQuery($request, $handlings);
 
         // `include` is never supplied:
         // `checkQuery()` refuses every parameter family but `fields` on this route
@@ -109,6 +112,7 @@ final readonly class AtomicPipeline
             $result,
             $route->target($request),
             $request,
+            $handlings,
             $negotiation->contentType,
             $contentLanguage,
         );

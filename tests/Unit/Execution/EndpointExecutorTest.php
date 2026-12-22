@@ -87,6 +87,7 @@ use Polunich\WpJsonApi\Store\Slice;
 use Polunich\WpJsonApi\Store\VersionMismatchException;
 use Polunich\WpJsonApi\Tests\Fixtures\Authentication\NoChallenges;
 use Polunich\WpJsonApi\Tests\Fixtures\Endpoint\EndpointSamples;
+use Polunich\WpJsonApi\Tests\Fixtures\Http\InMemoryFileOpener;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Pet;
 use ReflectionClass;
 use RuntimeException;
@@ -704,10 +705,25 @@ final class EndpointExecutorTest extends TestCase
         self::assertSame('{"count":2}', implode('', iterator_to_array($result->content->pieces(), false)));
     }
 
+    public function testAFileIsReadThroughTheFileOpener(): void
+    {
+        $result = self::respond(
+            self::export(),
+            self::store(),
+            Response::content(Content::file('/exports/pets.csv'), 'text/csv'),
+            [],
+            null,
+            'text/csv',
+        );
+
+        self::assertInstanceOf(ContentResult::class, $result);
+        self::assertSame("id,name\n1,Rex\n", implode('', iterator_to_array($result->content->pieces(), false)));
+    }
+
     public function testAFileThatCannotBeOpenedFailsBeforeTheStatusIsSent(): void
     {
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('the content file "/nonexistent/pets.csv" cannot be opened for reading');
+        $this->expectExceptionMessage('no file lies at "/nonexistent/pets.csv"');
 
         self::respond(
             self::export(),
@@ -881,6 +897,7 @@ final class EndpointExecutorTest extends TestCase
             new IncludeLoader($registry, $gateway, new Paginator($registry, $gateway)),
             new Preconditions($registry),
             new Paginator($registry, $gateway),
+            new InMemoryFileOpener(['/exports/pets.csv' => "id,name\n1,Rex\n"]),
         );
     }
 

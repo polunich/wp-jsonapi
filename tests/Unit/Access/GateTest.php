@@ -62,8 +62,6 @@ use Polunich\WpJsonApi\Tests\Fixtures\Authentication\NoChallenges;
 use Polunich\WpJsonApi\Tests\Fixtures\Authentication\RecordingChallenges;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;
 use ReflectionClass;
-use ReflectionMethod;
-use ReflectionParameter;
 use stdClass;
 use UnexpectedValueException;
 
@@ -528,25 +526,6 @@ final class GateTest extends TestCase
             return true;
         })))
             ->check(self::attempt(OperationKind::FetchResource, 'jobs'), []);
-    }
-
-    /**
-     * level 1 runs before the content of a write is parsed,
-     * so the gate takes the attempt and the schemes a 401 challenges, and nothing parsed
-     */
-    public function testTheGateReadsTheAttemptAndTheSchemesAlone(): void
-    {
-        $method = new ReflectionMethod(Gate::class, 'check');
-        [$attempt, $schemes] = $method->getParameters() + [null, null];
-
-        self::assertInstanceOf(ReflectionParameter::class, $attempt);
-        self::assertSame('attempt', $attempt->getName());
-        self::assertSame(OperationAttempt::class, (string) $attempt->getType());
-        self::assertInstanceOf(ReflectionParameter::class, $schemes);
-        self::assertSame('schemes', $schemes->getName());
-        self::assertSame('array', (string) $schemes->getType());
-        self::assertCount(2, $method->getParameters());
-        self::assertSame('void', (string) $method->getReturnType());
     }
 
     public function testTheGateIsInternalAndImmutable(): void

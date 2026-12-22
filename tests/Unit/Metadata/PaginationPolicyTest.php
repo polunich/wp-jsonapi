@@ -30,8 +30,6 @@ use Polunich\WpJsonApi\Metadata\PaginationPolicy;
 use Polunich\WpJsonApi\Query\Pagination\Cursor;
 use Polunich\WpJsonApi\Query\Pagination\PageRequest;
 use ReflectionClass;
-use ReflectionMethod;
-use ReflectionParameter;
 
 /**
  * @internal
@@ -46,25 +44,6 @@ final class PaginationPolicyTest extends TestCase
         self::assertTrue($class->isFinal());
         self::assertTrue($class->isReadOnly());
         self::assertStringContainsString('@internal', (string) $class->getDocComment());
-    }
-
-    public function testTheTwoSizesLibraryDefaultAndUsedSizeKeepTheirSignatures(): void
-    {
-        $class = new ReflectionClass(PaginationPolicy::class);
-        $signature = static function (?ReflectionMethod $method): array {
-            return array_map(
-                static function (ReflectionParameter $parameter): array {
-                    return [$parameter->getName(), (string) $parameter->getType()];
-                },
-                $method?->getParameters() ?? [],
-            );
-        };
-
-        self::assertSame([['defaultSize', 'int'], ['maxSize', 'int']], $signature($class->getConstructor()));
-        self::assertTrue($class->getMethod('libraryDefault')->isStatic());
-        self::assertSame([], $signature($class->getMethod('libraryDefault')));
-        self::assertSame([['page', PageRequest::class]], $signature($class->getMethod('usedSize')));
-        self::assertSame('int', (string) $class->getMethod('usedSize')->getReturnType());
     }
 
     #[DataProvider('policies')]

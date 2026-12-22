@@ -32,6 +32,7 @@ use Polunich\WpJsonApi\Http\Response;
 use Polunich\WpJsonApi\Http\ServerRequest;
 use Polunich\WpJsonApi\Localization\ContentLanguage;
 use Polunich\WpJsonApi\Metadata\OperationRoute;
+use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Operation\ConditionalWrite;
 use Polunich\WpJsonApi\Operation\PendingWrite;
 use Polunich\WpJsonApi\Parsing\CursorProfile;
@@ -76,6 +77,7 @@ final readonly class OperationPipeline
      *
      * @param Negotiation          $negotiation     what `negotiate()` returned
      * @param list<SecurityScheme> $securitySchemes those of the route, which a 401 challenges
+     * @param ParameterHandlings   $handlings       those of this request
      *
      * @throws JsonApiException every failure of the request
      * @throws LogicException   when the adapter dispatched a request its pattern does not capture
@@ -86,6 +88,7 @@ final readonly class OperationPipeline
         ServerRequest $request,
         Negotiation $negotiation,
         array $securitySchemes,
+        ParameterHandlings $handlings,
     ): Response {
         $kind = $route->operationKind;
         $preferences = $this->languageReader->read($request);
@@ -105,7 +108,7 @@ final readonly class OperationPipeline
         );
         // a content write comes back as a `PendingWrite`:
         // its content is read only after the preconditions hold
-        $parsed = $this->parser->parse($request, $target, $negotiation, $preferences);
+        $parsed = $this->parser->parse($request, $target, $negotiation, $preferences, $handlings);
         $record = null;
 
         if ($kind->actsOnExistingResource()) {
@@ -125,6 +128,7 @@ final readonly class OperationPipeline
                 $notModified,
                 $target,
                 $request,
+                $handlings,
                 $negotiation->contentType,
                 $contentLanguage,
             );
@@ -146,6 +150,7 @@ final readonly class OperationPipeline
             $result,
             $target,
             $request,
+            $handlings,
             $negotiation->contentType,
             $contentLanguage,
         );

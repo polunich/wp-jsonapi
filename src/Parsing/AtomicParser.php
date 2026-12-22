@@ -34,6 +34,7 @@ use Polunich\WpJsonApi\Error\JsonApiException;
 use Polunich\WpJsonApi\Error\StatusSelector;
 use Polunich\WpJsonApi\Http\ServerRequest;
 use Polunich\WpJsonApi\Localization\LanguagePreferences;
+use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Metadata\RelationshipMetadata;
 use Polunich\WpJsonApi\Metadata\ResourceRegistry;
 use Polunich\WpJsonApi\Metadata\RouteQuery;
@@ -83,13 +84,15 @@ final readonly class AtomicParser
     ) {}
 
     /**
+     * @param ParameterHandlings $handlings those of this request
+     *
      * @throws JsonApiException every problem of the query string
      */
-    public function checkQuery(ServerRequest $request): SparseFieldsets
+    public function checkQuery(ServerRequest $request, ParameterHandlings $handlings): SparseFieldsets
     {
         $errors = new ErrorList($this->statuses);
 
-        $this->guard->check($request->query, RouteQuery::ofAtomicRoute(), $errors);
+        $this->guard->check($request->query, RouteQuery::ofAtomicRoute(), $handlings, $errors);
         $fields = $this->fieldsets->parse(ParameterFamily::Fields->valueIn($request->query), $errors);
 
         $errors->throwIfAny();

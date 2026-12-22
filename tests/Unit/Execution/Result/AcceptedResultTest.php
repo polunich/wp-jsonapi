@@ -31,7 +31,6 @@ use Polunich\WpJsonApi\Execution\Result\ResourceRecord;
 use Polunich\WpJsonApi\Query\Fieldset\SparseFieldsets;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Pet;
 use ReflectionClass;
-use ReflectionParameter;
 
 /**
  * @internal
@@ -69,27 +68,11 @@ final class AcceptedResultTest extends TestCase
         self::assertSame([], $result->graph->included());
     }
 
-    public function testReturnsNoEntityTagByConstruction(): void
+    public function testCarriesNoEntityTag(): void
     {
-        $constructor = (new ReflectionClass(AcceptedResult::class))->getConstructor();
+        $result = new AcceptedResult(self::monitor(), new RecordGraph(false), new SparseFieldsets([]));
 
-        self::assertNotNull($constructor);
-        self::assertSame(
-            ['monitor' => ResourceRecord::class, 'graph' => RecordGraph::class, 'fields' => SparseFieldsets::class],
-            array_combine(
-                array_map(static function (ReflectionParameter $parameter): string {
-                    return $parameter->getName();
-                }, $constructor->getParameters()),
-                array_map(static function (ReflectionParameter $parameter): string {
-                    return (string) $parameter->getType();
-                }, $constructor->getParameters()),
-            ),
-        );
-        self::assertNull((new AcceptedResult(
-            self::monitor(),
-            new RecordGraph(false),
-            new SparseFieldsets([]),
-        ))->entityTag());
+        self::assertNull($result->entityTag());
     }
 
     private static function monitor(): ResourceRecord

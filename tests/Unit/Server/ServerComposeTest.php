@@ -28,7 +28,6 @@ use Polunich\WpJsonApi\Access\OperationAttempt;
 use Polunich\WpJsonApi\Access\OperationPermission;
 use Polunich\WpJsonApi\Authentication\Challenge;
 use Polunich\WpJsonApi\Codec\DigitsCodec;
-use Polunich\WpJsonApi\Http\Content;
 use Polunich\WpJsonApi\Http\Headers;
 use Polunich\WpJsonApi\Http\ServerRequest;
 use Polunich\WpJsonApi\Metadata\OperationRoute;

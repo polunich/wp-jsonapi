@@ -56,8 +56,6 @@ use Polunich\WpJsonApi\Query\Inclusion\IncludePath;
 use Polunich\WpJsonApi\Query\Inclusion\IncludePaths;
 use Polunich\WpJsonApi\Query\Pagination\PageRequest;
 use Polunich\WpJsonApi\Query\Sort\Sort;
-use Polunich\WpJsonApi\Store\RelatedLoader;
-use Polunich\WpJsonApi\Store\ResourceLoader;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\BoundImplementations;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Pet;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;

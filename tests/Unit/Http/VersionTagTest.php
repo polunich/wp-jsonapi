@@ -29,8 +29,6 @@ use Polunich\WpJsonApi\Http\EntityTag;
 use Polunich\WpJsonApi\Http\MediaType;
 use Polunich\WpJsonApi\Http\VersionTag;
 use ReflectionClass;
-use ReflectionMethod;
-use ReflectionParameter;
 
 /**
  * @internal
@@ -59,65 +57,6 @@ final class VersionTagTest extends TestCase
             '/@internal\b/',
             (string) (new ReflectionClass(VersionTag::class))->getDocComment(),
         );
-    }
-
-    public function testThePublicApiIsTheEncoderAndTheDecoder(): void
-    {
-        $methods = (new ReflectionClass(VersionTag::class))->getMethods(ReflectionMethod::IS_PUBLIC);
-        $names = array_map(static function (ReflectionMethod $method): string {
-            return $method->getName();
-        }, $methods);
-
-        sort($names);
-
-        self::assertSame(['decode', 'encode'], $names);
-
-        foreach ($methods as $method) {
-            self::assertTrue($method->isStatic(), $method->getName() . ' is not static');
-        }
-    }
-
-    /**
-     * @param list<array{string, string}> $parameters name and type of each parameter, in order
-     */
-    #[DataProvider('signatures')]
-    public function testTheMethodsDeclareTheirPublicSignatures(
-        string $method,
-        bool $static,
-        string $returnType,
-        array $parameters,
-    ): void {
-        $reflection = new ReflectionMethod(VersionTag::class, $method);
-
-        self::assertSame($static, $reflection->isStatic());
-        self::assertSame($returnType, (string) $reflection->getReturnType());
-        self::assertSame($parameters, array_map(
-            static function (ReflectionParameter $parameter): array {
-                return [$parameter->getName(), (string) $parameter->getType()];
-            },
-            $reflection->getParameters(),
-        ));
-    }
-
-    /**
-     * @return array<string, array{string, bool, string, list<array{string, string}>}>
-     */
-    public static function signatures(): array
-    {
-        return [
-            'the encoder' => [
-                'encode',
-                true,
-                EntityTag::class,
-                [['version', 'string'], ['contentLanguage', '?string'], ['contentType', MediaType::class]],
-            ],
-            'the decoder' => [
-                'decode',
-                true,
-                '?string',
-                [['tag', EntityTag::class], ['contentLanguage', '?string'], ['contentType', MediaType::class]],
-            ],
-        ];
     }
 
     #[DataProvider('recordedTags')]

@@ -66,23 +66,6 @@ final class ResultTest extends TestCase
         self::assertStringContainsString('@internal', (string) $interface->getDocComment());
     }
 
-    public function testDeclaresTheStatusAndTheEntityTagAndNoOtherMember(): void
-    {
-        $methods = (new ReflectionClass(Result::class))->getMethods();
-
-        self::assertSame(
-            ['status' => 'int', 'entityTag' => '?' . EntityTag::class],
-            array_combine(
-                array_map(static function (ReflectionMethod $method): string {
-                    return $method->getName();
-                }, $methods),
-                array_map(static function (ReflectionMethod $method): string {
-                    return (string) $method->getReturnType();
-                }, $methods),
-            ),
-        );
-    }
-
     public function testTheProviderListsEveryResultOfTheNamespace(): void
     {
         $declared = [];

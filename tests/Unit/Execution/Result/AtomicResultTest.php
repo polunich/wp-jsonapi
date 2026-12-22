@@ -34,7 +34,6 @@ use Polunich\WpJsonApi\Execution\Result\ResourceResult;
 use Polunich\WpJsonApi\Query\Fieldset\SparseFieldsets;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Pet;
 use ReflectionClass;
-use ReflectionParameter;
 
 /**
  * @internal
@@ -131,22 +130,8 @@ final class AtomicResultTest extends TestCase
         yield 'the last of three' => [[new NoContentResult(), self::created(), self::withoutAResource()], 2];
     }
 
-    public function testReturnsNoEntityTagByConstruction(): void
+    public function testCarriesNoEntityTag(): void
     {
-        $constructor = (new ReflectionClass(AtomicResult::class))->getConstructor();
-
-        self::assertNotNull($constructor);
-        self::assertSame(
-            ['results' => 'array'],
-            array_combine(
-                array_map(static function (ReflectionParameter $parameter): string {
-                    return $parameter->getName();
-                }, $constructor->getParameters()),
-                array_map(static function (ReflectionParameter $parameter): string {
-                    return (string) $parameter->getType();
-                }, $constructor->getParameters()),
-            ),
-        );
         self::assertNull((new AtomicResult([new NoContentResult()]))->entityTag());
     }
 

@@ -48,8 +48,8 @@ use Polunich\WpJsonApi\Execution\Result\ResourceResult;
 use Polunich\WpJsonApi\Execution\Result\Result;
 use Polunich\WpJsonApi\Http\Content;
 use Polunich\WpJsonApi\Http\FieldName;
+use Polunich\WpJsonApi\Http\FileOpener;
 use Polunich\WpJsonApi\Http\MediaType;
-use Polunich\WpJsonApi\Http\ServerRequest;
 use Polunich\WpJsonApi\Localization\LanguagePreferences;
 use Polunich\WpJsonApi\Metadata\Endpoint\ResponseMetadata;
 use Polunich\WpJsonApi\Metadata\Endpoint\ResponseShapeKind;
@@ -95,6 +95,7 @@ final readonly class EndpointExecutor
         private IncludeLoader $includes,
         private Preconditions $preconditions,
         private Paginator $paginator,
+        private FileOpener $files,
     ) {}
 
     /**
@@ -336,7 +337,7 @@ final readonly class EndpointExecutor
             }
         }
 
-        $content->open();
+        $content->open($this->files);
 
         return new ContentResult($content, $declared->mediaType, $response->attachmentName());
     }

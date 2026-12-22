@@ -49,11 +49,14 @@ use Polunich\WpJsonApi\Metadata\ResourceMetadata;
 use Polunich\WpJsonApi\Metadata\ResourceRegistry;
 use Polunich\WpJsonApi\Query\Filter\Operators;
 use Polunich\WpJsonApi\Query\NamingPolicy;
+use Polunich\WpJsonApi\Query\ParameterHandling;
 use Polunich\WpJsonApi\Server\Server;
 use Polunich\WpJsonApi\Text\Printable;
 use Polunich\WpJsonApi\WordPress\ApplicationPasswordsChallengeProvider;
 use Polunich\WpJsonApi\WordPress\CurrentUserIdentity;
 use Polunich\WpJsonApi\WordPress\ErrorLogLogger;
+use Polunich\WpJsonApi\WordPress\HookParameterHandlingResolver;
+use Polunich\WpJsonApi\WordPress\PhpFileOpener;
 use Polunich\WpJsonApi\WordPress\RestUrlGenerator;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
@@ -70,7 +73,8 @@ use Throwable;
  *
  * the builder is mutable, so a call on a line of its own is not lost.
  * a setting is written once and a second write throws,
- * as does a second error response of one status.
+ * as does a second error response of one status
+ * or a second handling of one query parameter.
  * resources, operators and exception mappers are added one by one; `build()` refuses a duplicate.
  * `resource()`, `operator()`, `languageSources()` and `transactionBoundary()`
  * build their declaration on the spot, so a later change to it does not reach the API.
@@ -123,6 +127,9 @@ final class ApiBuilder
 
     /** @var array<int, string> status => description */
     private array $errorResponses = [];
+
+    /** @var array<array-key, ParameterHandling> by the name of the parameter */
+    private array $parameterHandlings = [];
 
     /**
      * @internal a declaration starts with `JsonApi::api()`
@@ -474,6 +481,38 @@ final class ApiBuilder
     }
 
     /**
+     * what a route does with a query parameter it does not declare.
+     * without a call a parameter of WordPress has its default,
+     * such as `Carry` for `_locale`, the API key of a security scheme passes,
+     * and any other parameter gets 400.
+     * the filter `polunich_wp_jsonapi_query_parameter_handling`
+     * may change the handling for a request.
+     *
+     * `build()` refuses a handling of `rest_route`, of a language parameter
+     * and of a family of the specification,
+     * and `Carry` for `_method`, a nonce or the API key of a security scheme
+     *
+     * @param string $name the base name as PHP decodes it:
+     *                     without brackets, with `_` for a space or a dot
+     *
+     * @throws InvalidArgumentException when the handling of the parameter
+     *                                  is written twice
+     */
+    public function queryParameterHandling(string $name, ParameterHandling $handling): self
+    {
+        if (array_key_exists($name, $this->parameterHandlings)) {
+            throw WrittenTwice::refusal(
+                $this->declaration(),
+                sprintf('the handling of the query parameter "%s"', Printable::of($name)),
+            );
+        }
+
+        $this->parameterHandlings[$name] = $handling;
+
+        return $this;
+    }
+
+    /**
      * @throws InvalidArgumentException when the declaration is refused by the resource registry,
      *                                  an endpoint, an atomic route, the API metadata,
      *                                  the operator table, the exception mappers or the realm
@@ -500,6 +539,7 @@ final class ApiBuilder
             $this->namingPolicy ?? NamingPolicy::SnakeCase,
             $this->strictQueryParameterNames ?? true,
             $this->errorResponses,
+            $this->parameterHandlings,
         );
         $logger = $this->logger ?? new ErrorLogLogger($this->name);
         $server = Server::compose(
@@ -508,8 +548,10 @@ final class ApiBuilder
             new RestUrlGenerator($this->restNamespace, static function (string $path): string {
                 return rest_url($path);
             }),
+            new PhpFileOpener(),
             $this->identity ?? self::currentUser(),
             $this->challengeProvider ?? $this->applicationPasswords(),
+            self::handlingResolver($this->restNamespace),
             $this->contentLanguage,
             $this->errorCatalog,
             $this->exceptionMappers,
@@ -552,6 +594,30 @@ final class ApiBuilder
         }
 
         return $table;
+    }
+
+    private static function handlingResolver(string $restNamespace): HookParameterHandlingResolver
+    {
+        return new HookParameterHandlingResolver(
+            $restNamespace,
+            /**
+             * @param array<array-key, string> $handlings
+             */
+            static function (array $handlings, string $restNamespace): mixed {
+                /**
+                 * changes what an API does with a query parameter
+                 * its route does not declare: `pass`, `carry` or `refuse`.
+                 * a name left out is refused
+                 *
+                 * @param array<array-key, string> $handlings by name
+                 * @param string $restNamespace of the API, such as `acme/v1`
+                 */
+                return apply_filters(HookParameterHandlingResolver::FILTER, $handlings, $restNamespace);
+            },
+            static function (string $message): void {
+                _doing_it_wrong(HookParameterHandlingResolver::FILTER, esc_html($message), '');
+            },
+        );
     }
 
     private static function currentUser(): CurrentUserIdentity

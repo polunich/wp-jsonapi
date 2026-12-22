@@ -89,6 +89,7 @@ use Polunich\WpJsonApi\Metadata\IdMetadata;
 use Polunich\WpJsonApi\Metadata\LanguageSourceMetadata;
 use Polunich\WpJsonApi\Metadata\LanguageSources;
 use Polunich\WpJsonApi\Metadata\OperationRoute;
+use Polunich\WpJsonApi\Metadata\ParameterHandlingResolver;
 use Polunich\WpJsonApi\Metadata\RelationshipUpdate;
 use Polunich\WpJsonApi\Metadata\ResourceMetadata;
 use Polunich\WpJsonApi\Metadata\ResourceRegistry;
@@ -120,7 +121,6 @@ use Polunich\WpJsonApi\Query\Pagination\CursorText;
 use Polunich\WpJsonApi\Query\Pagination\Strategy;
 use Polunich\WpJsonApi\Rendering\DocumentBuilder;
 use Polunich\WpJsonApi\Rendering\ErrorResponseBuilder;
-use Polunich\WpJsonApi\Rendering\LinkQuery;
 use Polunich\WpJsonApi\Rendering\PaginationWriter;
 use Polunich\WpJsonApi\Rendering\ResourceSerializer;
 use Polunich\WpJsonApi\Rendering\ResponseBuilder;
@@ -135,9 +135,11 @@ use Polunich\WpJsonApi\Store\ResourceLoader;
 use Polunich\WpJsonApi\Store\TransactionBoundary;
 use Polunich\WpJsonApi\Tests\Fixtures\Authentication\FixedChallenges;
 use Polunich\WpJsonApi\Tests\Fixtures\Authentication\FixedIdentity;
+use Polunich\WpJsonApi\Tests\Fixtures\Http\InMemoryFileOpener;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\BoundImplementations;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Pet;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;
+use Polunich\WpJsonApi\Tests\Fixtures\Metadata\UnchangedHandlings;
 use Polunich\WpJsonApi\Tests\Fixtures\Routing\PlainUrls;
 use Psr\Log\AbstractLogger;
 use Psr\Log\LoggerInterface;
@@ -244,6 +246,7 @@ abstract class JournaledServerTestCase extends TestCase
         ?LanguageSources $languageSources = null,
         ?ChallengeProvider $challengeProvider = null,
         array $securitySchemes = [],
+        ?ParameterHandlingResolver $handlingResolver = null,
     ): Server {
         $resources = self::registry($versions, $deletable, $excluded, $ownerExcluded, $securitySchemes);
         $api = self::api($resources, $boundaryDeclared, $endpoints, $languageSources);
@@ -276,7 +279,8 @@ abstract class JournaledServerTestCase extends TestCase
                 $paginationWriter,
                 $urls,
                 $api->routes,
-                new LinkQuery($resources, $api->languageSources),
+                $resources,
+                $api->languageSources,
             ),
             new DocumentEncoder(),
             $api->languageSources,
@@ -285,6 +289,7 @@ abstract class JournaledServerTestCase extends TestCase
 
         return new Server(
             $api,
+            $handlingResolver ?? new UnchangedHandlings(),
             $gate,
             new OperationPipeline(
                 new Negotiator(),
@@ -317,6 +322,7 @@ abstract class JournaledServerTestCase extends TestCase
                     new IncludeLoader($resources, $store, new Paginator($resources, $store)),
                     $preconditions,
                     new Paginator($resources, $store),
+                    new InMemoryFileOpener(),
                 ),
                 $responses,
             ),
@@ -337,7 +343,7 @@ abstract class JournaledServerTestCase extends TestCase
         return new EndpointParser(
             $resources,
             new Negotiator(),
-            new QueryParameterGuard($api->languageSources->queryParameters()),
+            new QueryParameterGuard(),
             new IncludeParser($resources),
             new FieldsetParser($resources),
             self::collectionReadingParser($resources, $api),
@@ -463,7 +469,7 @@ abstract class JournaledServerTestCase extends TestCase
     {
         return new OperationParser(
             $resources,
-            new QueryParameterGuard($api->languageSources->queryParameters()),
+            new QueryParameterGuard(),
             self::collectionReadingParser($resources, $api),
             new PageParser(NamingPolicy::SnakeCase),
             new IncludeParser($resources),
@@ -490,7 +496,7 @@ abstract class JournaledServerTestCase extends TestCase
     {
         return new AtomicParser(
             $resources,
-            new QueryParameterGuard($api->languageSources->queryParameters()),
+            new QueryParameterGuard(),
             new FieldsetParser($resources),
             new JsonBodyDecoder(),
             new DocumentParser($resources),

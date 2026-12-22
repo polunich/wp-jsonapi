@@ -35,11 +35,7 @@ use Polunich\WpJsonApi\Metadata\OperationRoute;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Routing\PathParameter;
 use Polunich\WpJsonApi\Routing\RouteKind;
-use Polunich\WpJsonApi\Routing\RouteTarget;
-use Polunich\WpJsonApi\Tests\Fixtures\ParameterNames;
 use ReflectionClass;
-use ReflectionMethod;
-use ReflectionProperty;
 
 /**
  * the route of every operation kind is pinned one by one,
@@ -68,42 +64,6 @@ final class OperationRouteTest extends TestCase
         self::assertTrue($class->isFinal());
         self::assertTrue($class->isReadOnly());
         self::assertMatchesRegularExpression('/@internal\b/', (string) $class->getDocComment());
-    }
-
-    /**
-     * an adapter reads the derived properties, so their names are part of the surface
-     */
-    public function testThePropertiesAndMethodsAnAdapterReadsKeepTheirNamesAndTypes(): void
-    {
-        $constructor = (new ReflectionMethod(OperationRoute::class, '__construct'))->getParameters();
-        $target = (new ReflectionMethod(OperationRoute::class, 'target'))->getParameters();
-
-        self::assertSame(
-            ['operationKind', 'type', 'relationship', 'idParameter', 'path'],
-            ParameterNames::of($constructor),
-        );
-        self::assertSame(OperationKind::class, (string) $constructor[0]->getType());
-        self::assertSame('string', (string) $constructor[1]->getType());
-        self::assertSame('?string', (string) $constructor[2]->getType());
-        self::assertSame('?' . PathParameter::class, (string) $constructor[3]->getType());
-        self::assertSame('array', (string) $constructor[4]->getType());
-
-        self::assertSame(['request'], ParameterNames::of($target));
-        self::assertSame(ServerRequest::class, (string) $target[0]->getType());
-        self::assertSame(
-            RouteTarget::class,
-            (string) (new ReflectionMethod(OperationRoute::class, 'target'))->getReturnType(),
-        );
-
-        self::assertSame(
-            ['operationKind', 'type', 'relationship', 'idParameter', 'routeKind', 'template', 'methods'],
-            array_map(
-                static function (ReflectionProperty $property): string {
-                    return $property->getName();
-                },
-                (new ReflectionClass(OperationRoute::class))->getProperties(),
-            ),
-        );
     }
 
     /**

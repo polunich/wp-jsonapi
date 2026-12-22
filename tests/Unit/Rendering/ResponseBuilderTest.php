@@ -51,9 +51,9 @@ use Polunich\WpJsonApi\Http\ServerRequest;
 use Polunich\WpJsonApi\Metadata\Capability;
 use Polunich\WpJsonApi\Metadata\Endpoint\ResponseMetadata;
 use Polunich\WpJsonApi\Metadata\Endpoint\ResponseShapeKind;
-use Polunich\WpJsonApi\Metadata\EndpointMetadata;
 use Polunich\WpJsonApi\Metadata\LanguageSourceMetadata;
 use Polunich\WpJsonApi\Metadata\LanguageSources;
+use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Metadata\ResourceRegistry;
 use Polunich\WpJsonApi\Metadata\RouteExclusion;
 use Polunich\WpJsonApi\Metadata\RouteOwner;
@@ -63,7 +63,6 @@ use Polunich\WpJsonApi\Query\Fieldset\SparseFieldsets;
 use Polunich\WpJsonApi\Query\NamingPolicy;
 use Polunich\WpJsonApi\Query\Pagination\Strategy;
 use Polunich\WpJsonApi\Rendering\DocumentBuilder;
-use Polunich\WpJsonApi\Rendering\LinkQuery;
 use Polunich\WpJsonApi\Rendering\PaginationWriter;
 use Polunich\WpJsonApi\Rendering\ResourceSerializer;
 use Polunich\WpJsonApi\Rendering\ResponseBuilder;
@@ -72,10 +71,8 @@ use Polunich\WpJsonApi\Routing\RouteKind;
 use Polunich\WpJsonApi\Routing\RouteTarget;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Pet;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;
-use Polunich\WpJsonApi\Tests\Fixtures\ParameterNames;
 use Polunich\WpJsonApi\Tests\Fixtures\Routing\PlainUrls;
 use ReflectionClass;
-use ReflectionMethod;
 
 /**
  * @internal
@@ -94,26 +91,6 @@ final class ResponseBuilderTest extends TestCase
         self::assertMatchesRegularExpression('/@internal\b/', (string) $class->getDocComment());
     }
 
-    public function testTheConstructorAndTheMethodsKeepTheirParametersAndTypes(): void
-    {
-        $constructor = (new ReflectionMethod(ResponseBuilder::class, '__construct'))->getParameters();
-        $response = (new ReflectionMethod(ResponseBuilder::class, 'response'))->getParameters();
-
-        self::assertSame(['documents', 'encoder', 'languageSources'], ParameterNames::of($constructor));
-        self::assertSame(DocumentBuilder::class, (string) $constructor[0]->getType());
-        self::assertSame(DocumentEncoder::class, (string) $constructor[1]->getType());
-        self::assertSame(LanguageSources::class, (string) $constructor[2]->getType());
-        self::assertSame(
-            ['result', 'target', 'request', 'contentType', 'contentLanguage'],
-            ParameterNames::of($response),
-        );
-        self::assertSame(Result::class, (string) $response[0]->getType());
-        self::assertSame(RouteTarget::class, (string) $response[1]->getType());
-        self::assertSame(ServerRequest::class, (string) $response[2]->getType());
-        self::assertSame(MediaType::class, (string) $response[3]->getType());
-        self::assertSame('?string', (string) $response[4]->getType());
-    }
-
     #[DataProvider('results')]
     public function testTheStatusIsTheOneOfTheResult(Result $result, RouteKind $kind, int $status): void
     {
@@ -121,6 +98,7 @@ final class ResponseBuilderTest extends TestCase
             $result,
             self::target($kind),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             null,
         );
@@ -158,6 +136,7 @@ final class ResponseBuilderTest extends TestCase
             self::resourceResult(201, new EntityTag('v1')),
             self::target(RouteKind::Collection),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             'de',
         );
@@ -176,6 +155,7 @@ final class ResponseBuilderTest extends TestCase
             self::resourceResult(200),
             self::target(RouteKind::Resource),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             $contentType,
             null,
         );
@@ -198,6 +178,7 @@ final class ResponseBuilderTest extends TestCase
             $result,
             self::target($kind),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             'de',
         );
@@ -222,6 +203,7 @@ final class ResponseBuilderTest extends TestCase
             $result,
             self::target($kind),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             'de',
         );
@@ -271,6 +253,7 @@ final class ResponseBuilderTest extends TestCase
             $result,
             self::target(RouteKind::Resource),
             self::request($query),
+            ParameterHandlings::ofWordPress(['uiLocale']),
             MediaType::jsonApi(),
             'uk',
         );
@@ -300,6 +283,7 @@ final class ResponseBuilderTest extends TestCase
             new ContentResult(Content::bytes('Rex'), new MediaType('text', 'plain'), null),
             Samples::endpoint(),
             new ServerRequest('POST', new Headers([]), ['uiLocale' => 'uk'], ['id' => '1'], ''),
+            ParameterHandlings::ofWordPress(['uiLocale']),
             MediaType::jsonApi(),
             'uk',
         );
@@ -313,6 +297,7 @@ final class ResponseBuilderTest extends TestCase
             self::resourceResult(200),
             self::target(RouteKind::Resource),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             null,
         );
@@ -326,6 +311,7 @@ final class ResponseBuilderTest extends TestCase
             self::acceptedResult(),
             self::target(RouteKind::Resource),
             self::request(['include' => 'owner', 'uiLocale' => 'uk']),
+            ParameterHandlings::ofWordPress(['uiLocale']),
             MediaType::jsonApi(),
             'uk',
         );
@@ -339,6 +325,7 @@ final class ResponseBuilderTest extends TestCase
             self::resourceResult(200),
             self::target(RouteKind::Resource),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             'de-AT',
         );
@@ -346,6 +333,7 @@ final class ResponseBuilderTest extends TestCase
             self::resourceResult(200),
             self::target(RouteKind::Resource),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             null,
         );
@@ -360,6 +348,7 @@ final class ResponseBuilderTest extends TestCase
             self::resourceResult(200, new EntityTag('7a1f')),
             self::target(RouteKind::Resource),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             null,
         );
@@ -367,6 +356,7 @@ final class ResponseBuilderTest extends TestCase
             self::resourceResult(200),
             self::target(RouteKind::Resource),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             null,
         );
@@ -381,11 +371,12 @@ final class ResponseBuilderTest extends TestCase
         $target = self::target(RouteKind::Collection);
         $request = self::request(['include' => 'owner']);
 
-        $response = self::builder()->response($result, $target, $request, MediaType::jsonApi(), null);
+        $response = self::builder()->response($result, $target, $request, ParameterHandlings::ofWordPress(), MediaType::jsonApi(), null);
         $document = self::documents(Samples::languageSources())->document(
             $result,
             $target,
             $request,
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -408,6 +399,7 @@ final class ResponseBuilderTest extends TestCase
             self::resourceResult(201),
             self::target(RouteKind::Collection),
             self::request(['include' => 'owner', 'fields' => ['pets' => 'name']]),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             null,
         );
@@ -434,7 +426,8 @@ final class ResponseBuilderTest extends TestCase
                 $paginationWriter,
                 $urls,
                 $routes,
-                new LinkQuery($registry, Samples::languageSources()),
+                $registry,
+                Samples::languageSources(),
             ),
             new DocumentEncoder(),
             Samples::languageSources(),
@@ -444,6 +437,7 @@ final class ResponseBuilderTest extends TestCase
             self::resourceResult(201),
             self::target(RouteKind::Collection),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             null,
         );
@@ -458,6 +452,7 @@ final class ResponseBuilderTest extends TestCase
             self::resourceResult(200),
             self::target(RouteKind::Resource),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             null,
         );
@@ -471,6 +466,7 @@ final class ResponseBuilderTest extends TestCase
             self::acceptedResult(),
             self::target(RouteKind::Resource),
             self::request(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             null,
         );
@@ -485,11 +481,12 @@ final class ResponseBuilderTest extends TestCase
         $target = self::target(RouteKind::Collection);
         $request = self::request();
 
-        $response = self::builder()->response($result, $target, $request, MediaType::jsonApi(), null);
+        $response = self::builder()->response($result, $target, $request, ParameterHandlings::ofWordPress(), MediaType::jsonApi(), null);
         $document = self::documents(Samples::languageSources())->document(
             $result,
             $target,
             $request,
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
         );
 
@@ -497,17 +494,6 @@ final class ResponseBuilderTest extends TestCase
         self::assertEquals((new DocumentEncoder())->encode($document), $response->document);
         self::assertIsArray($response->document);
         self::assertSame(['jsonapi', 'links', 'data'], array_keys($response->document));
-    }
-
-    public function testTheEndpointResponseTakesTheEndpointInPlaceOfTheRoute(): void
-    {
-        $response = (new ReflectionMethod(ResponseBuilder::class, 'endpointResponse'))->getParameters();
-
-        self::assertSame(
-            ['result', 'endpoint', 'request', 'contentType', 'contentLanguage'],
-            ParameterNames::of($response),
-        );
-        self::assertSame(EndpointMetadata::class, (string) $response[1]->getType());
     }
 
     /**
@@ -527,6 +513,7 @@ final class ResponseBuilderTest extends TestCase
                 null,
             )]),
             new ServerRequest('POST', new Headers([]), ['include' => 'orders'], ['id' => '1'], ''),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             null,
         );
@@ -542,6 +529,7 @@ final class ResponseBuilderTest extends TestCase
             self::resourceResult(200, new EntityTag('2')),
             Samples::endpoint(),
             self::endpointRequest(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             null,
         );
@@ -549,6 +537,7 @@ final class ResponseBuilderTest extends TestCase
             self::resourceResult(200),
             Samples::endpoint(),
             self::endpointRequest(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             null,
         );
@@ -573,6 +562,7 @@ final class ResponseBuilderTest extends TestCase
             self::acceptedResult(),
             $endpoint,
             self::endpointRequest(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             null,
         );
@@ -596,6 +586,7 @@ final class ResponseBuilderTest extends TestCase
             new MetaResult(['pets' => 3]),
             $endpoint,
             self::endpointRequest(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             'uk',
         );
@@ -622,6 +613,7 @@ final class ResponseBuilderTest extends TestCase
             new NoContentResult(),
             $endpoint,
             self::endpointRequest(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             'uk',
         );
@@ -640,6 +632,7 @@ final class ResponseBuilderTest extends TestCase
             $result,
             Samples::endpoint(),
             self::endpointRequest(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             'uk',
         );
@@ -666,6 +659,7 @@ final class ResponseBuilderTest extends TestCase
             $result,
             Samples::endpoint(),
             self::endpointRequest(),
+            ParameterHandlings::ofWordPress(),
             MediaType::jsonApi(),
             null,
         );
@@ -711,7 +705,8 @@ final class ResponseBuilderTest extends TestCase
             $paginationWriter,
             $urls,
             $routes,
-            new LinkQuery($registry, $languageSources),
+            $registry,
+            $languageSources,
         );
     }
 

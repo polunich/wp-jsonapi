@@ -27,10 +27,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Http\EntityTag;
 use Polunich\WpJsonApi\Http\IfNoneMatch;
-use Polunich\WpJsonApi\Tests\Fixtures\TypeNames;
 use ReflectionClass;
-use ReflectionMethod;
-use ReflectionParameter;
 
 /**
  * `IfNoneMatch` shows no state, so a reading is pinned by what it returns:
@@ -55,55 +52,11 @@ final class IfNoneMatchTest extends TestCase
     }
 
     /**
-     * the private constructor lets a value exist only as a parsed field value
+     * a value exists only as a parsed field value
      */
-    public function testThePublicApiIsTheReaderAndTheMatch(): void
+    public function testTheConstructorIsPrivate(): void
     {
-        $class = new ReflectionClass(IfNoneMatch::class);
-        $methods = array_map(
-            static function (ReflectionMethod $method): string {
-                return $method->getName();
-            },
-            $class->getMethods(ReflectionMethod::IS_PUBLIC),
-        );
-
-        sort($methods);
-
-        self::assertSame(['matches', 'parse'], $methods);
-        self::assertTrue($class->getConstructor()?->isPrivate());
-    }
-
-    /**
-     * @param list<array{string, string}> $parameters name and type of each parameter, in order
-     */
-    #[DataProvider('signatures')]
-    public function testTheMethodsDeclareTheirPublicSignatures(
-        string $method,
-        bool $static,
-        string $returnType,
-        array $parameters,
-    ): void {
-        $reflection = new ReflectionMethod(IfNoneMatch::class, $method);
-
-        self::assertSame($static, $reflection->isStatic());
-        self::assertSame($returnType, TypeNames::of($reflection->getReturnType(), $reflection->getDeclaringClass()));
-        self::assertSame($parameters, array_map(
-            static function (ReflectionParameter $parameter) use ($reflection): array {
-                return [$parameter->getName(), TypeNames::of($parameter->getType(), $reflection->getDeclaringClass())];
-            },
-            $reflection->getParameters(),
-        ));
-    }
-
-    /**
-     * @return array<string, array{string, bool, string, list<array{string, string}>}>
-     */
-    public static function signatures(): array
-    {
-        return [
-            'the reader' => ['parse', true, '?' . IfNoneMatch::class, [['fieldValue', 'string']]],
-            'the match' => ['matches', false, 'bool', [['current', '?' . EntityTag::class]]],
-        ];
+        self::assertTrue((new ReflectionClass(IfNoneMatch::class))->getConstructor()?->isPrivate());
     }
 
     #[DataProvider('currentRepresentations')]

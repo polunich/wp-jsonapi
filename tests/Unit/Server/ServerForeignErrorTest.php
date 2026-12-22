@@ -28,7 +28,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Polunich\WpJsonApi\Authentication\Challenge;
 use Polunich\WpJsonApi\Authentication\SecurityScheme;
 use Polunich\WpJsonApi\Error\ErrorCode;
-use Polunich\WpJsonApi\Http\Content;
 use Polunich\WpJsonApi\Http\MediaType;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Server\Server;

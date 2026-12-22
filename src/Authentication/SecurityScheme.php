@@ -65,6 +65,34 @@ final readonly class SecurityScheme
     }
 
     /**
+     * @internal
+     *
+     * @return ?string the query parameter an API key is read from,
+     *                 null for any other scheme
+     *
+     * @throws InvalidArgumentException when an API key is read from the query
+     *                                  and no `name` says from which parameter
+     */
+    public function queryParameter(): ?string
+    {
+        if (($this->openApi['type'] ?? null) !== 'apiKey' || ($this->openApi['in'] ?? null) !== 'query') {
+            return null;
+        }
+
+        $name = $this->openApi['name'] ?? null;
+
+        if (!is_string($name)) {
+            throw new InvalidArgumentException(sprintf(
+                'the security scheme "%s" reads its key from the query and names no parameter:'
+                . ' an apiKey scheme requires name, a string',
+                $this->name,
+            ));
+        }
+
+        return $name;
+    }
+
+    /**
      * Application Passwords: HTTP Basic authentication,
      * written as the Basic Authentication Example of OpenAPI 3.1.2
      */

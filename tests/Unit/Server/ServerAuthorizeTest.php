@@ -27,7 +27,6 @@ use Polunich\WpJsonApi\Authentication\Challenge;
 use Polunich\WpJsonApi\Error\ErrorCode;
 use Polunich\WpJsonApi\Error\ErrorDescription;
 use Polunich\WpJsonApi\Error\JsonApiException;
-use Polunich\WpJsonApi\Http\Content;
 use Polunich\WpJsonApi\Metadata\RouteExclusion;
 use Polunich\WpJsonApi\Metadata\RouteOwner;
 use Polunich\WpJsonApi\Operation\OperationKind;

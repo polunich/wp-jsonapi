@@ -30,6 +30,7 @@ use Polunich\WpJsonApi\Codec\Schema\JsonType;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Query\Filter\Operators;
 use Polunich\WpJsonApi\Query\NamingPolicy;
+use Polunich\WpJsonApi\Query\ParameterHandling;
 use Polunich\WpJsonApi\Routing\RouteKind;
 use Polunich\WpJsonApi\Text\Printable;
 
@@ -44,7 +45,10 @@ use Polunich\WpJsonApi\Text\Printable;
  * - the names of the endpoints and the atomic routes, their operationIds, are unique;
  * - a transaction boundary is declared exactly where an atomic route is;
  * - a custom query parameter holds a character outside a-z, unless the API waives the rule;
- * - no query parameter of an endpoint or a route takes the name of a language parameter;
+ * - no query parameter of an endpoint or a route
+ *   takes the name of a language parameter,
+ *   and no language parameter has a handling;
+ * - a security scheme reads no key from a query parameter with another meaning;
  * - a security scheme name stands for one scheme across the API and its operations,
  *   since `components.securitySchemes` holds it once;
  * - a monitor type, of a type or of an endpoint, responds to the fetch of its resources,
@@ -72,6 +76,12 @@ final readonly class ApiMetadata
     public array $componentSecuritySchemes;
 
     /**
+     * the handlings of WordPress, of the API keys in the query
+     * and of `$declaredHandlings`, a later one in place of an earlier one
+     */
+    public ParameterHandlings $parameterHandlings;
+
+    /**
      * the operator table keyed by `operatorName()`
      *
      * @var array<string, OperatorMetadata>
@@ -91,6 +101,8 @@ final readonly class ApiMetadata
      *                                                             as JSON:API asks
      * @param array<int, string>              $errorResponses      status => description,
      *                                                             for every operation
+     * @param array<array-key, ParameterHandling> $declaredHandlings
+     *                                        by the name of the parameter
      *
      * @throws InvalidArgumentException when the name, the version or the namespace is empty;
      *                                  the namespace starts or ends with a slash;
@@ -109,6 +121,8 @@ final readonly class ApiMetadata
      *                                  a custom query parameter is a-z alone under the strict rule;
      *                                  a query parameter of an endpoint or a route shadows
      *                                  a language parameter;
+     *                                  `ParameterHandlings` refuses a handling
+     *                                  or the query parameter of an API key;
      *                                  a monitor type does not respond
      *                                  to the fetch of its resources;
      *                                  a resource loader is read and not bound,
@@ -131,6 +145,7 @@ final readonly class ApiMetadata
         public NamingPolicy $naming,
         public bool $strictQueryParameterNames,
         public array $errorResponses = [],
+        array $declaredHandlings = [],
     ) {
         if ($name === '') {
             throw new InvalidArgumentException('the name of an API is info.title of its contract, which is never'
@@ -170,6 +185,7 @@ final readonly class ApiMetadata
         $this->checkTransactionBoundary();
         $this->checkQueryParameterNames();
         $this->checkLanguageShadows();
+        $this->parameterHandlings = $this->handlings($declaredHandlings);
 
         $this->routes = RouteTable::of($resources, $endpoints, $atomicRoutes);
 
@@ -372,6 +388,36 @@ final readonly class ApiMetadata
                 ));
             }
         }
+    }
+
+    /**
+     * the key of a scheme passes on every route,
+     * also where another operation declares the scheme:
+     * a client may send its key with each request
+     *
+     * @param array<array-key, ParameterHandling> $declared
+     *
+     * @throws InvalidArgumentException when `ParameterHandlings` refuses
+     *                                  a handling
+     *                                  or the query parameter of an API key
+     */
+    private function handlings(array $declared): ParameterHandlings
+    {
+        $handlings = ParameterHandlings::ofWordPress($this->languageSources->queryParameters());
+
+        foreach ($this->componentSecuritySchemes as $scheme) {
+            $parameter = $scheme->queryParameter();
+
+            if ($parameter !== null) {
+                $handlings = $handlings->withApiKey($scheme->name, $parameter);
+            }
+        }
+
+        foreach ($declared as $name => $handling) {
+            $handlings = $handlings->with((string) $name, $handling);
+        }
+
+        return $handlings;
     }
 
     /**

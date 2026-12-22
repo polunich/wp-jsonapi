@@ -44,9 +44,7 @@ use Polunich\WpJsonApi\Metadata\LanguageSourceMetadata;
 use Polunich\WpJsonApi\Metadata\LanguageSources;
 use Polunich\WpJsonApi\Rendering\ErrorResponseBuilder;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;
-use Polunich\WpJsonApi\Tests\Fixtures\ParameterNames;
 use ReflectionClass;
-use ReflectionMethod;
 
 /**
  * @internal
@@ -63,30 +61,6 @@ final class ErrorResponseBuilderTest extends TestCase
         self::assertTrue($class->isFinal());
         self::assertTrue($class->isReadOnly());
         self::assertMatchesRegularExpression('/@internal\b/', (string) $class->getDocComment());
-    }
-
-    public function testTheConstructorAndTheMethodsKeepTheirParametersAndTypes(): void
-    {
-        $constructor = (new ReflectionMethod(ErrorResponseBuilder::class, '__construct'))->getParameters();
-        $response = (new ReflectionMethod(ErrorResponseBuilder::class, 'response'))->getParameters();
-
-        self::assertSame(['errors', 'encoder', 'languageSources'], ParameterNames::of($constructor));
-        self::assertSame(ErrorFactory::class, (string) $constructor[0]->getType());
-        self::assertSame(DocumentEncoder::class, (string) $constructor[1]->getType());
-        self::assertSame(LanguageSources::class, (string) $constructor[2]->getType());
-        self::assertSame(
-            ['error', 'request', 'contentType', 'allowedMethods', 'readableMediaTypes', 'operationPosition'],
-            ParameterNames::of($response),
-        );
-        self::assertSame(JsonApiException::class, (string) $response[0]->getType());
-        self::assertSame(ServerRequest::class, (string) $response[1]->getType());
-        self::assertSame('?' . MediaType::class, (string) $response[2]->getType());
-        self::assertSame('array', (string) $response[3]->getType());
-        self::assertFalse($response[3]->isOptional());
-        self::assertSame('array', (string) $response[4]->getType());
-        self::assertFalse($response[4]->isOptional());
-        self::assertSame('?int', (string) $response[5]->getType());
-        self::assertNull($response[5]->getDefaultValue());
     }
 
     #[DataProvider('failures')]

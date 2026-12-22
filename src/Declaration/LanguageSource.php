@@ -42,12 +42,12 @@ final readonly class LanguageSource
      * a name of a-z alone, such as `locale`, fails the API build
      * unless the API turns off its strict rule of query parameter names
      *
-     * @param string $name a legal member name, such as `uiLocale`,
-     *                     and none WordPress reads, such as `_locale`
+     * @param string $name a legal member name:
+     *                     `uiLocale` is one, `_locale` is not
      *
      * @throws InvalidArgumentException when the name is no legal member name,
      *                                  names a family of the specification,
-     *                                  or is one WordPress reads
+     *                                  is `rest_route` or a nonce of WordPress
      */
     public static function queryParameter(string $name): self
     {

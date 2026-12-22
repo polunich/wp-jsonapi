@@ -44,7 +44,9 @@ use Polunich\WpJsonApi\Metadata\ResourceRegistry;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Query\NamingPolicy;
 use Polunich\WpJsonApi\Server\Server;
+use Polunich\WpJsonApi\Tests\Fixtures\Http\InMemoryFileOpener;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;
+use Polunich\WpJsonApi\Tests\Fixtures\Metadata\UnchangedHandlings;
 use Polunich\WpJsonApi\Tests\Fixtures\Store\PetStore;
 use Polunich\WpJsonApi\Tests\Fixtures\Store\StoredPet;
 use Polunich\WpJsonApi\WordPress\RestUrlGenerator;
@@ -113,8 +115,10 @@ final class PetsApi
             new RestUrlGenerator(self::REST_NAMESPACE, static function (string $path): string {
                 return self::REST_ROOT . $path;
             }),
+            new InMemoryFileOpener(),
             self::identity($authenticated),
             self::challengeProvider($challenges),
+            new UnchangedHandlings(),
             null,
             null,
             [],

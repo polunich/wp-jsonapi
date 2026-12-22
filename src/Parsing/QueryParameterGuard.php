@@ -26,19 +26,20 @@ use Polunich\WpJsonApi\Error\BadRequestException;
 use Polunich\WpJsonApi\Error\ErrorCode;
 use Polunich\WpJsonApi\Error\ErrorDescription;
 use Polunich\WpJsonApi\Error\ErrorList;
+use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Metadata\RouteQuery;
-use Polunich\WpJsonApi\Metadata\WordPressReservedParameters;
 use Polunich\WpJsonApi\Query\ParameterFamily;
+use Polunich\WpJsonApi\Query\ParameterHandling;
 
 /**
- * refuses every query parameter the route does not process:
- * 400 `unsupported_query_parameter`, with the parameter in `source.parameter`.
+ * a query parameter whose handling on the route is `Refuse`
+ * gets 400 `unsupported_query_parameter`,
+ * with the parameter in `source.parameter`.
  *
- * a route processes what `Metadata\RouteQuery` returns for it,
- * and every route the language parameters of the API:
  * a declared parameter passes in any shape, since its codec reads it,
  * and so does a language parameter, which `LanguageReader` reads where it decides.
- * a name that breaks the naming conventions gets the same response as one the route cannot process:
+ * a refused name that breaks the naming conventions gets the same response
+ * as one the route cannot process:
  * the spec asks 400 for both, and the remedy, dropping the parameter, is the same.
  * a declared name passes whatever its spelling, since an API may admit one of a-z alone
  *
@@ -50,48 +51,30 @@ use Polunich\WpJsonApi\Query\ParameterFamily;
 final readonly class QueryParameterGuard
 {
     /**
-     * @param list<string> $languageParameters the language query parameters every route takes
-     */
-    public function __construct(private array $languageParameters) {}
-
-    /**
      * @param array<array-key, mixed> $query
      */
-    public function check(array $query, RouteQuery $route, ErrorList $errors): void
+    public function check(array $query, RouteQuery $route, ParameterHandlings $handlings, ErrorList $errors): void
     {
-        $declared = $route->declaredNames();
-
         foreach ($query as $key => $value) {
             $name = (string) $key;
 
             if (
-                WordPressReservedParameters::isConsumed($name)
-                || in_array($name, $declared, true)
-                || in_array($name, $this->languageParameters, true)
+                $handlings->handlingOf($name, $route) === ParameterHandling::Refuse
+                || !self::hasForm(ParameterFamily::tryFrom($name), $value)
             ) {
-                continue;
+                self::refuse($name, $value, $errors);
             }
-
-            $family = ParameterFamily::tryFrom($name);
-
-            // keeps a refused reserved parameter of WordPress refused,
-            // should a family ever take its name
-            if (
-                $family !== null
-                && !WordPressReservedParameters::isRefused($name)
-                && in_array($family, $route->families, true)
-                && self::hasForm($family, $value)
-            ) {
-                continue;
-            }
-
-            self::refuse($name, $value, $errors);
         }
     }
 
-    private static function hasForm(ParameterFamily $family, mixed $value): bool
+    /**
+     * @param ?ParameterFamily $family null for a parameter of no family,
+     *                                 which has any shape
+     */
+    private static function hasForm(?ParameterFamily $family, mixed $value): bool
     {
         return match ($family) {
+            null => true,
             // text under the base name, `sort=-name`: `sort[0]` is a parameter no route processes
             ParameterFamily::Include, ParameterFamily::Sort => !is_array($value),
             // a map under the base name, `page[size]`: a bare `page` carries nothing to read

@@ -49,6 +49,7 @@ use Polunich\WpJsonApi\Http\ServerRequest;
 use Polunich\WpJsonApi\Http\UploadedFile;
 use Polunich\WpJsonApi\Metadata\ApiMetadata;
 use Polunich\WpJsonApi\Metadata\EndpointMetadata;
+use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Operation\Identifier;
 use Polunich\WpJsonApi\Operation\Linkage;
 use Polunich\WpJsonApi\Operation\Values;
@@ -791,7 +792,12 @@ final class EndpointParserTest extends TestCase
         ServerRequest $request,
         ?Negotiation $negotiation = null,
     ): EndpointQuery {
-        return self::parser()->query($endpoint, $request, $negotiation ?? new Negotiation(MediaType::jsonApi()));
+        return self::parser()->query(
+            $endpoint,
+            $request,
+            $negotiation ?? new Negotiation(MediaType::jsonApi()),
+            ParameterHandlings::ofWordPress(),
+        );
     }
 
     private static function parser(): EndpointParser
@@ -815,7 +821,7 @@ final class EndpointParserTest extends TestCase
         return new EndpointParser(
             $registry,
             new Negotiator(),
-            new QueryParameterGuard([]),
+            new QueryParameterGuard(),
             new IncludeParser($registry),
             new FieldsetParser($registry),
             new CollectionReadingParser(

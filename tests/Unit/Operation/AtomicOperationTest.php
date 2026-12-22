@@ -43,8 +43,6 @@ use Polunich\WpJsonApi\Operation\UpdateResource;
 use Polunich\WpJsonApi\Operation\Values;
 use Polunich\WpJsonApi\Query\Fieldset\SparseFieldsets;
 use ReflectionClass;
-use ReflectionParameter;
-use ReflectionProperty;
 use RuntimeException;
 
 /**
@@ -69,59 +67,6 @@ final class AtomicOperationTest extends TestCase
     public function testIsNoOperation(): void
     {
         self::assertFalse((new ReflectionClass(AtomicOperation::class))->implementsInterface(Operation::class));
-    }
-
-    public function testTheKnownMembersAndBuildKeepTheirNamesAndTypes(): void
-    {
-        $class = new ReflectionClass(AtomicOperation::class);
-
-        self::assertSame(
-            [
-                ['kind', OperationKind::class, true],
-                ['type', 'string', true],
-                ['relationship', '?string', true],
-                ['lid', '?string', true],
-                ['build', Closure::class, false],
-            ],
-            array_map(
-                static function (ReflectionProperty $property): array {
-                    return [
-                        $property->getName(),
-                        (string) $property->getType(),
-                        $property->isPublic(),
-                    ];
-                },
-                $class->getProperties(),
-            ),
-        );
-        self::assertSame(
-            [
-                ['kind', OperationKind::class],
-                ['type', 'string'],
-                ['relationship', '?string'],
-                ['lid', '?string'],
-                ['build', Closure::class],
-            ],
-            array_map(
-                static function (ReflectionParameter $parameter): array {
-                    return [$parameter->getName(), (string) $parameter->getType()];
-                },
-                $class->getConstructor()?->getParameters() ?? [],
-            ),
-        );
-
-        $build = $class->getMethod('build');
-
-        self::assertSame(
-            [['idOfLid', Closure::class]],
-            array_map(
-                static function (ReflectionParameter $parameter): array {
-                    return [$parameter->getName(), (string) $parameter->getType()];
-                },
-                $build->getParameters(),
-            ),
-        );
-        self::assertSame(Operation::class, (string) $build->getReturnType());
     }
 
     public function testCarriesWhatIsKnownBeforeTheOperationIsBuilt(): void

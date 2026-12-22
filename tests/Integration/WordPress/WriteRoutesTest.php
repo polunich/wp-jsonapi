@@ -24,6 +24,7 @@ namespace Polunich\WpJsonApi\Tests\Integration\WordPress;
 
 use Override;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Polunich\WpJsonApi\Tests\Fixtures\Api\PetReservedMapper;
 use Polunich\WpJsonApi\Tests\Fixtures\Plugin\FixturePlugin;
 use Polunich\WpJsonApi\Tests\Integration\RestClient;
@@ -193,6 +194,24 @@ final class WriteRoutesTest extends WordPressTestCase
     }
 
     /**
+     * `apiFetch` adds `_locale=user` to every request
+     */
+    public function testAnAtomicRequestTakesTheLocaleAScriptOfWordPressAdds(): void
+    {
+        $response = self::send(
+            'POST',
+            '/operations',
+            ['_locale' => 'user'],
+            ['content-type' => self::ATOMIC, 'accept' => self::ATOMIC],
+            '{"atomic:operations": [{"op": "remove", "ref": {"type": "pets", "id": "1"}}]}',
+        );
+
+        self::assertSame(204, $response->status, $response->body);
+        self::assertMatchesContract($response, '/operations', 'POST');
+        self::assertNull(FixturePlugin::store()->find('pets', '1'));
+    }
+
+    /**
      * `/pets/operations` takes pets alone: another type gets 409 and nothing is written
      */
     public function testARouteOfOneTypeRunsItsOperationsAndRefusesAnotherType(): void
@@ -264,6 +283,38 @@ final class WriteRoutesTest extends WordPressTestCase
         self::assertSame(400, $response->status, $response->body);
         self::assertSame('invalid_json', $response->member('errors', 0, 'code'));
         self::assertMatchesContract($response, '/pets', 'POST');
+    }
+
+    /**
+     * WordPress keeps the value of a JSON body as it is,
+     * a string or a number too
+     */
+    #[DataProvider('bodiesThatAreNoObject')]
+    public function testABodyThatIsNoObjectIsRefusedAsADocument(string $body): void
+    {
+        $response = self::send('POST', '/pets', [], ['content-type' => self::JSON_API], $body);
+
+        self::assertSame(400, $response->status, $response->body);
+        self::assertSame(self::JSON_API, $response->header('Content-Type'));
+        self::assertMatchesContract($response, '/pets', 'POST');
+
+        wp_set_current_user(0);
+
+        $forbidden = self::send('POST', '/pets', [], ['content-type' => self::JSON_API], $body);
+
+        self::assertSame(403, $forbidden->status, $forbidden->body);
+        self::assertSame('authentication_required', $forbidden->member('errors', 0, 'code'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function bodiesThatAreNoObject(): iterable
+    {
+        yield 'a string' => ['"abc"'];
+        yield 'a number' => ['5'];
+        yield 'true' => ['true'];
+        yield 'an array' => ['[]'];
     }
 
     private static function pet(string $name): string

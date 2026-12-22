@@ -62,6 +62,22 @@ final class LanguageSourceMetadataTest extends TestCase
         LanguageSourceMetadata::queryParameter('_locale');
     }
 
+    public function testAParameterOfWordPressMayNameTheLanguage(): void
+    {
+        self::assertSame(
+            'wp_theme_preview',
+            LanguageSourceMetadata::queryParameter('wp_theme_preview')->queryParameter,
+        );
+    }
+
+    public function testANonceOfWordPressNamesNoLanguage(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('the query parameter "customize_preview_nonce" names no language');
+
+        LanguageSourceMetadata::queryParameter('customize_preview_nonce');
+    }
+
     /**
      * @param array<array-key, mixed> $query
      * @param array<string, string>   $headers

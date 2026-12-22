@@ -36,6 +36,7 @@ use Polunich\WpJsonApi\Localization\AcceptLanguageParser;
 use Polunich\WpJsonApi\Localization\LanguagePreferences;
 use Polunich\WpJsonApi\Metadata\Capability;
 use Polunich\WpJsonApi\Metadata\IdMetadata;
+use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Metadata\QueryParameterMetadata;
 use Polunich\WpJsonApi\Metadata\RelationshipUpdate;
 use Polunich\WpJsonApi\Metadata\ResourceRegistry;
@@ -56,6 +57,7 @@ use Polunich\WpJsonApi\Parsing\DocumentParser;
 use Polunich\WpJsonApi\Parsing\FieldsetParser;
 use Polunich\WpJsonApi\Parsing\JsonBodyDecoder;
 use Polunich\WpJsonApi\Parsing\QueryParameterGuard;
+use Polunich\WpJsonApi\Query\Fieldset\SparseFieldsets;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;
 
 /**
@@ -463,7 +465,7 @@ final class AtomicParserTest extends TestCase
 
         $operation = self::build($parser->parse(
             $request,
-            $parser->checkQuery($request),
+            self::checkQuery($parser, $request),
             new LanguagePreferences([]),
             self::TYPES,
         )->all()[0]);
@@ -482,7 +484,12 @@ final class AtomicParserTest extends TestCase
         ]));
 
         try {
-            $parser->parse($request, $parser->checkQuery($request), new LanguagePreferences([]), self::TYPES);
+            $parser->parse(
+                $request,
+                self::checkQuery($parser, $request),
+                new LanguagePreferences([]),
+                self::TYPES,
+            );
             self::fail('the parser accepted an operation whose route requires a parameter');
         } catch (JsonApiException $refusal) {
             self::assertSame(400, $refusal->status());
@@ -599,7 +606,10 @@ final class AtomicParserTest extends TestCase
      */
     public function testCheckQueryReturnsTheQueryPhaseAloneAndReadsNoDocument(): void
     {
-        $fields = self::parser()->checkQuery(self::request('not json', ['fields' => ['pets' => 'name']]));
+        $fields = self::checkQuery(
+            self::parser(),
+            self::request('not json', ['fields' => ['pets' => 'name']]),
+        );
 
         self::assertSame(['name'], $fields->fields('pets'));
     }
@@ -609,7 +619,7 @@ final class AtomicParserTest extends TestCase
         $request = self::request('not json', ['include' => 'owner']);
 
         try {
-            self::parser()->checkQuery($request);
+            self::checkQuery(self::parser(), $request);
         } catch (JsonApiException $exception) {
             self::assertSame(400, $exception->status());
             self::assertSame(
@@ -633,7 +643,7 @@ final class AtomicParserTest extends TestCase
 
         $operation = self::build($parser->parse(
             $request,
-            $parser->checkQuery($request),
+            self::checkQuery($parser, $request),
             new LanguagePreferences([]),
             self::TYPES,
         )->all()[0]);
@@ -672,10 +682,15 @@ final class AtomicParserTest extends TestCase
 
         return $parser->parse(
             $request,
-            $parser->checkQuery($request),
+            self::checkQuery($parser, $request),
             (new AcceptLanguageParser())->parse($request->headers->line('Accept-Language')),
             $types,
         );
+    }
+
+    private static function checkQuery(AtomicParser $parser, ServerRequest $request): SparseFieldsets
+    {
+        return $parser->checkQuery($request, ParameterHandlings::ofWordPress());
     }
 
     private static function parser(?ResourceRegistry $resources = null): AtomicParser
@@ -684,7 +699,7 @@ final class AtomicParserTest extends TestCase
 
         return new AtomicParser(
             $resources,
-            new QueryParameterGuard([]),
+            new QueryParameterGuard(),
             new FieldsetParser($resources),
             new JsonBodyDecoder(),
             new DocumentParser($resources),

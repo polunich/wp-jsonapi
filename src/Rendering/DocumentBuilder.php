@@ -49,6 +49,9 @@ use Polunich\WpJsonApi\Execution\Result\Result;
 use Polunich\WpJsonApi\Http\MediaType;
 use Polunich\WpJsonApi\Http\ServerRequest;
 use Polunich\WpJsonApi\Metadata\EndpointMetadata;
+use Polunich\WpJsonApi\Metadata\LanguageSources;
+use Polunich\WpJsonApi\Metadata\ParameterHandlings;
+use Polunich\WpJsonApi\Metadata\ResourceRegistry;
 use Polunich\WpJsonApi\Metadata\RouteTable;
 use Polunich\WpJsonApi\Query\Fieldset\SparseFieldsets;
 use Polunich\WpJsonApi\Query\Pagination\PageMeta;
@@ -74,9 +77,9 @@ use UnexpectedValueException;
  * - a 201 links the created resource with the query its fetch reads,
  *   whose include paths and fieldsets name fields of that same type;
  *   where the type excludes the fetch of its resources, it writes no self link
- * - a 202 links the monitor with the language parameter of the request alone:
- *   the rest of the query targets the requested type, and the monitor's route may refuse it.
- *   a monitor type always keeps that route, or the API is not built
+ * - a 202 links the monitor with the query of `LinkQuery::toMonitor()`.
+ *   a monitor type always keeps the fetch of its resources,
+ *   or the API is not built
  *
  * the top-level related link carries `LinkQuery::language()`, as every link inside the data does
  *
@@ -89,12 +92,15 @@ final readonly class DocumentBuilder
         private PaginationWriter $paginationWriter,
         private RouteUrls $urls,
         private RouteTable $routes,
-        private LinkQuery $linkQueries,
+        private ResourceRegistry $resources,
+        private LanguageSources $languageSources,
     ) {}
 
     /**
-     * @param RouteTarget $target      the route the request was dispatched to
-     * @param MediaType   $contentType the media type of the response
+     * @param RouteTarget        $target      the route of the request
+     * @param ParameterHandlings $handlings   those of the request,
+     *                                        which its links follow
+     * @param MediaType          $contentType the media type of the response
      *
      * @throws InvalidArgumentException when the primary data holds one type and id pair twice
      * @throws LogicException           when the result is of a class this builder does not know,
@@ -110,42 +116,49 @@ final readonly class DocumentBuilder
         Result $result,
         RouteTarget $target,
         ServerRequest $request,
+        ParameterHandlings $handlings,
         MediaType $contentType,
     ): AtomicResultsDocument|DataDocument|null {
-        $languageQuery = $this->linkQueries->language($request);
+        $linkQuery = $this->linkQuery($request, $handlings);
+        $languageQuery = $linkQuery->language();
 
         return match (true) {
             $result instanceof NoContentResult, $result instanceof NotModifiedResult => null,
             $result instanceof ResourceResult => $this->resourceDocument(
                 $result,
-                $this->selfLinks($target, $request, $contentType),
-                $request,
+                $this->selfLinks($target, $linkQuery, $contentType),
+                $linkQuery,
                 $contentType,
                 $languageQuery,
             ),
             $result instanceof CollectionResult => $this->collectionDocument(
                 $result,
                 $result->page === null
-                    ? $this->selfLinks($target, $request, $contentType)
+                    ? $this->selfLinks($target, $linkQuery, $contentType)
                     : $this->paginationWriter->links(
-                        $this->selfLinks($target, $request, $contentType),
+                        $this->selfLinks($target, $linkQuery, $contentType),
                         $result->page,
                         $target,
-                        $this->routeQuery($target, $request),
+                        $this->routeQuery($target, $linkQuery),
                     ),
                 $contentType,
                 $languageQuery,
             ),
             $result instanceof RelationshipResult => $this->relationshipDocument(
                 $result,
-                $this->selfLinks($target, $request, $contentType),
+                $this->selfLinks($target, $linkQuery, $contentType),
                 self::idOf($target),
                 $target,
-                $request,
+                $linkQuery,
                 $contentType,
                 $languageQuery,
             ),
-            $result instanceof AcceptedResult => $this->acceptedDocument($result, $contentType, $languageQuery),
+            $result instanceof AcceptedResult => $this->acceptedDocument(
+                $result,
+                $linkQuery,
+                $contentType,
+                $languageQuery,
+            ),
             $result instanceof AtomicResult => $this->atomicDocument($result, $contentType, $languageQuery),
             default => throw new LogicException(sprintf(
                 'a result of class %s is no result this library writes a document of; the results are'
@@ -156,14 +169,18 @@ final readonly class DocumentBuilder
     }
 
     /**
-     * the self link, the URL of the endpoint with the query `LinkQuery` keeps,
+     * the self link,
+     * the URL of the endpoint with the query `LinkQuery` carries,
      * is written only for an endpoint that responds to GET, as a self link must.
      * the pagination links of a page carry the same query to the same URL.
      * a 201 and a 202 link their primary data, as on a route
      *
-     * @param ServerRequest $request     its path parameters fill the template
-     *                                   as the client wrote them
-     * @param MediaType     $contentType the media type of the response
+     * @param ServerRequest      $request     its path parameters
+     *                                        fill the template
+     *                                        as the client wrote them
+     * @param ParameterHandlings $handlings   those of the request,
+     *                                        which its links follow
+     * @param MediaType          $contentType the media type of the response
      *
      * @throws InvalidArgumentException when the primary data holds one type and id pair twice,
      *                                  or the path of the request holds no value of a parameter
@@ -180,23 +197,25 @@ final readonly class DocumentBuilder
         Result $result,
         EndpointMetadata $endpoint,
         ServerRequest $request,
+        ParameterHandlings $handlings,
         MediaType $contentType,
     ): DataDocument|MetaDocument|null {
-        $query = $this->linkQueries->toEndpoint($endpoint, $request);
+        $linkQuery = $this->linkQuery($request, $handlings);
+        $query = $linkQuery->toEndpoint($endpoint);
         $links = $endpoint->isSafe()
             ? new Links([Member::SELF => $this->topLevelSelf(
                 $this->urls->endpointUrl($endpoint, $request->path, $query),
                 $contentType,
             )])
             : new Links([]);
-        $languageQuery = $this->linkQueries->language($request);
+        $languageQuery = $linkQuery->language();
 
         return match (true) {
             $result instanceof NoContentResult, $result instanceof NotModifiedResult => null,
             $result instanceof ResourceResult => $this->resourceDocument(
                 $result,
                 $links,
-                $request,
+                $linkQuery,
                 $contentType,
                 $languageQuery,
             ),
@@ -213,12 +232,17 @@ final readonly class DocumentBuilder
                 $links,
                 $result->parentId,
                 null,
-                $request,
+                $linkQuery,
                 $contentType,
                 $languageQuery,
             ),
             $result instanceof MetaResult => new MetaDocument($result->meta, $this->jsonApi($contentType)),
-            $result instanceof AcceptedResult => $this->acceptedDocument($result, $contentType, $languageQuery),
+            $result instanceof AcceptedResult => $this->acceptedDocument(
+                $result,
+                $linkQuery,
+                $contentType,
+                $languageQuery,
+            ),
             default => throw new LogicException(sprintf(
                 'a result of class %s is none an endpoint responds with',
                 $result::class,
@@ -244,7 +268,7 @@ final readonly class DocumentBuilder
     private function resourceDocument(
         ResourceResult $result,
         Links $self,
-        ServerRequest $request,
+        LinkQuery $linkQuery,
         MediaType $contentType,
         array $languageQuery,
     ): DataDocument {
@@ -267,7 +291,7 @@ final readonly class DocumentBuilder
                             $this->serializer->documentId($created),
                             null,
                         ),
-                        $this->linkQueries->to($fetchRoute, $request),
+                        $linkQuery->to($fetchRoute),
                     ),
                     $contentType,
                 )]);
@@ -357,7 +381,7 @@ final readonly class DocumentBuilder
         Links $self,
         string $parentId,
         ?RouteTarget $target,
-        ServerRequest $request,
+        LinkQuery $linkQuery,
         MediaType $contentType,
         array $languageQuery,
     ): DataDocument {
@@ -391,7 +415,7 @@ final readonly class DocumentBuilder
 
                 $page = $result->linkage->page();
                 $route = $target ?? throw new LogicException('a page of a linkage links the route it was read on');
-                $links = $this->paginationWriter->links($links, $page, $route, $this->routeQuery($route, $request));
+                $links = $this->paginationWriter->links($links, $page, $route, $this->routeQuery($route, $linkQuery));
                 $meta = $this->pageMetadata($page);
             }
         } else {
@@ -421,12 +445,14 @@ final readonly class DocumentBuilder
      */
     private function acceptedDocument(
         AcceptedResult $result,
+        LinkQuery $linkQuery,
         MediaType $contentType,
         array $languageQuery,
     ): DataDocument {
         $monitor = $result->monitor;
+        $fetchRoute = $this->routes->fetchRoute(RouteKind::Resource, $monitor->type, null);
 
-        if (!$this->routes->fetches(RouteKind::Resource, $monitor->type, null)) {
+        if ($fetchRoute === null) {
             throw new LogicException(sprintf(
                 'the monitor type "%s" excludes the fetch of its resources, through which a client checks the'
                 . ' status of the write; the API is not built with such a declaration',
@@ -446,7 +472,7 @@ final readonly class DocumentBuilder
                             $this->serializer->documentId($monitor),
                             null,
                         ),
-                        $languageQuery,
+                        $linkQuery->toMonitor($fetchRoute),
                     ),
                     $contentType,
                 ),
@@ -567,7 +593,7 @@ final readonly class DocumentBuilder
      *                              which carries no primary data
      * @throws OutOfBoundsException when the type or the relationship of the route is not declared
      */
-    private function selfLinks(RouteTarget $target, ServerRequest $request, MediaType $contentType): Links
+    private function selfLinks(RouteTarget $target, LinkQuery $linkQuery, MediaType $contentType): Links
     {
         if ($target->kind === RouteKind::Atomic) {
             throw self::noPrimaryData();
@@ -580,7 +606,7 @@ final readonly class DocumentBuilder
         }
 
         return new Links([Member::SELF => $this->topLevelSelf(
-            $this->urls->fetchUrl($target, $this->linkQueries->to($fetchRoute, $request)),
+            $this->urls->fetchUrl($target, $linkQuery->to($fetchRoute)),
             $contentType,
         )]);
     }
@@ -595,7 +621,7 @@ final readonly class DocumentBuilder
      *                              which carries no primary data
      * @throws OutOfBoundsException when the type or the relationship of the route is not declared
      */
-    private function routeQuery(RouteTarget $target, ServerRequest $request): array
+    private function routeQuery(RouteTarget $target, LinkQuery $linkQuery): array
     {
         if ($target->kind === RouteKind::Atomic) {
             throw self::noPrimaryData();
@@ -603,7 +629,12 @@ final readonly class DocumentBuilder
 
         $fetchRoute = $this->routes->fetchRoute($target->kind, self::typeOf($target), $target->relationship);
 
-        return $fetchRoute === null ? [] : $this->linkQueries->to($fetchRoute, $request);
+        return $fetchRoute === null ? [] : $linkQuery->to($fetchRoute);
+    }
+
+    private function linkQuery(ServerRequest $request, ParameterHandlings $handlings): LinkQuery
+    {
+        return new LinkQuery($request, $handlings, $this->resources, $this->languageSources);
     }
 
     private static function noPrimaryData(): LogicException

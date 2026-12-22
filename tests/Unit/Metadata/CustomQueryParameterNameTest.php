@@ -46,7 +46,7 @@ final class CustomQueryParameterNameTest extends TestCase
     }
 
     #[DataProvider('admittedNames')]
-    public function testALegalMemberNameOfNoFamilyAndNoWordPressParameterIsAdmitted(string $name): void
+    public function testALegalMemberNameOfNoFamilyIsAdmitted(string $name): void
     {
         $this->expectNotToPerformAssertions();
 
@@ -62,6 +62,7 @@ final class CustomQueryParameterNameTest extends TestCase
         yield 'a hyphen inside' => ['ui-locale'];
         yield 'a digit' => ['locale2'];
         yield 'a-z alone, which the API decides on' => ['locale'];
+        yield 'a parameter a script of WordPress adds' => ['wp_theme_preview'];
     }
 
     #[DataProvider('refusedNames')]
@@ -88,10 +89,16 @@ final class CustomQueryParameterNameTest extends TestCase
         $rule = 'is no legal member name, which JSON:API asks of the base name of a custom query parameter';
 
         yield 'no legal member name' => ['created[after]', $rule];
-        yield 'a leading low line' => ['_locale', $rule];
-        yield 'a parameter WordPress reads' => [
+
+        foreach (
+            ['_locale', '_method', '_wpnonce', '_fields', '_embed', '_envelope', '_jsonp', '_pretty'] as $name
+        ) {
+            yield 'a leading low line, ' . $name => [$name, $rule];
+        }
+
+        yield 'the route of a request without pretty permalinks' => [
             'rest_route',
-            'is one WordPress reads itself before the library reads the request',
+            'names the route of a request on a site without pretty permalinks',
         ];
     }
 

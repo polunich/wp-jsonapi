@@ -397,10 +397,11 @@ $builder = JsonApi::api(name: 'petstore', version: '1.0.0', restNamespace: 'acme
 | `debugOutput(bool)` | whether a 500 carries its exceptions in `meta.exceptions` | `false` |
 | `namingPolicy(NamingPolicy)` | how a client spells the names of several words the library defines (see [names](#names)) | `NamingPolicy::SnakeCase` |
 | `strictQueryParameterNames(bool)` | whether `build()` refuses a language parameter, or a query parameter of an endpoint or a route, of `a-z` alone, such as `locale` (see [languages](#languages)) | `true` |
+| `queryParameterHandling(string $name, ParameterHandling)` | whether a query parameter a route does not declare passes, stands on the links or gets 400 (see [query parameters of WordPress and other plugins](#query-parameters-of-wordpress-and-other-plugins)) | the table of that section |
 
 every part but `resource()`, the endpoints, the atomic routes, `operator()` and `exceptionMapper()`
-is written once, `errorResponse()` once per status, and a second call is refused with
-`InvalidArgumentException`. `realm()` configures the default provider
+is written once, `errorResponse()` once per status and `queryParameterHandling()` once per name, and a
+second call is refused with `InvalidArgumentException`. `realm()` configures the default provider
 and is refused together with `challengeProvider()`.
 
 #### names
@@ -672,7 +673,7 @@ ToMany::make('orders', 'orders')
 ```
 
 - a parameter is named and read as an endpoint's is (see [endpoints](#endpoints)): a legal member name
-  with a character other than `a-z`, no family of JSON:API, no name WordPress reads and no language
+  with a character other than `a-z`, no family of JSON:API, not `rest_route` and no language
   parameter, its value read by its codec, a violation refused with 400 at the parameter and a missing
   required one with 400 `missing_query_parameter`;
 - a kind the declaration does not enable takes none, and `build()` refuses one declared there;
@@ -680,11 +681,13 @@ ToMany::make('orders', 'orders')
   write port receives, and on the `CollectionQuery`, `LoadRequest` or `RelatedLoadRequest` that reads
   the primary data or the target of the route. a request for included resources, or for the records a
   cursor is read off, carries none;
-- a link of a document carries the parameters of the request the route it leads to reads, as sent:
-  the self link and the pagination links of a read carry its own, so the next page reads what the
-  first one did, while the self link of a write, which leads to the read on its path or to the
-  created resource, leaves out a parameter only the write reads. no link carries a parameter
-  WordPress consumes, such as `_method`, which WordPress applies to a GET of the link as well;
+- the top-level self link and the pagination links carry, as sent, the parameters of the request that
+  the route they lead to reads: the next page reads what the first one did, and the self link of a
+  write, which leads to the read on its path or to the created resource, leaves out a parameter only
+  the write reads. the self link of a 202 leads to the monitor, which the request did not address, and
+  carries none of them. a parameter the route does not declare stands on these links by its handling,
+  and a credential on no link (see
+  [query parameters of WordPress and other plugins](#query-parameters-of-wordpress-and-other-plugins));
 - a route the documents link to with no parameter of its own, the fetch of one resource, a related
   route or a relationship route, requires none: `build()` refuses a required parameter there, as a
   link to the route could never carry it;
@@ -721,10 +724,12 @@ $builder->post('/pets/{id}/adopt', Implementation::instance(new AdoptPet()))
   missing; `pathParameter(string $name, SegmentCodec)` gives a parameter a codec of its own;
 - `queryParameter(string $name, Codec, bool $required = false)` declares a query parameter, named as
   JSON:API names a custom query parameter: a legal member name with a character other than `a-z`, no
-  family of JSON:API and none WordPress reads itself; `strictQueryParameterNames(false)` admits a name
+  family of JSON:API and not `rest_route`; `strictQueryParameterNames(false)` admits a name
   of `a-z` alone, such as `format`. its codec reads the text of the query as a filter reads an operand,
   an object or a list written with brackets included, `priceRange[min]=10&priceRange[max]=50`. a request
-  without a required one gets 400 `missing_query_parameter`, and one with an undeclared one 400;
+  without a required one gets 400 `missing_query_parameter`, and one with an undeclared one 400 unless
+  its handling lets it pass (see
+  [query parameters of WordPress and other plugins](#query-parameters-of-wordpress-and-other-plugins));
 - `body(BodyShape)` declares a body the endpoint reads, one per media type; the `Content-Type` of a
   request picks it, and content of a media type the endpoint reads no body of gets 415, with the
   media types it reads in `Accept`.
@@ -1111,7 +1116,12 @@ $builder->atomic('/operations')
 - an operation of an atomic request takes the schemes of its atomic route, which the contract
   lists on that route;
 - the schemes change nothing WordPress does: it authenticates the request as before, and the
-  permission decides. they choose the challenges of a 401 (see [401 or 403](#401-or-403)).
+  permission decides. they choose the challenges of a 401 (see [401 or 403](#401-or-403)), and the
+  key of a scheme with `in` `query` passes as a query parameter on every route (see
+  [query parameters of WordPress and other plugins](#query-parameters-of-wordpress-and-other-plugins)).
+  `build()` refuses such a scheme whose `name` is missing, empty or taken: by a family of JSON:API,
+  `rest_route`, a language parameter or a parameter WordPress reads for another purpose, such as
+  `_method`.
 
 ## the store
 
@@ -1519,7 +1529,7 @@ $builder->languageSources(LanguageSource::queryParameter('uiLocale'), LanguageSo
 with that declaration `GET /pets/7` with `uiLocale=uk` asks for Ukrainian whatever `Accept-Language` says,
 and without the parameter the field decides. the parameter carries one language range such as `uk` or `en-GB`;
 an empty value, one of another form or the parameter in brackets gets 400 `invalid_query_parameter`.
-its name follows the rule of an endpoint's query parameter: no name WordPress reads, such as `_locale`,
+its name follows the rule of an endpoint's query parameter: a legal member name, which `_locale` is not,
 and a character outside a-z, since JSON:API keeps the names of a-z alone for the parameters it may define.
 `build()` therefore refuses `locale`. `strictQueryParameterNames(false)` admits it, and the API then departs
 from JSON:API, which asks 400 for a query parameter that breaks its naming conventions:
@@ -1531,6 +1541,8 @@ $builder
 ```
 
 every route takes the parameter, and an endpoint cannot declare a parameter of the same name.
+the links carry it, so `LanguageSource::queryParameter()` refuses `customize_preview_nonce`, a credential of
+WordPress.
 
 the preferences of the source that decided reach the store as `LanguagePreferences` in every query and
 load request, and the handler of an endpoint in `$languages`. a `Localization\ContentLanguage` set with
@@ -1540,8 +1552,8 @@ document carries in `Content-Language`.
 `Vary` names `Accept` on every response, error responses included, and `Accept-Language` where the field
 is a source and no source before it stands in the request: a query parameter is part of the URL, which
 `Vary` never names. where the parameter decided, every link the response writes carries it as the client
-wrote it, so a client that follows a link keeps its language; no other part of the query travels. the
-contract describes each source as a parameter of every operation.
+wrote it, so a client that follows a link keeps its language. a link inside the data and a related link
+carry no other part of the query. the contract describes each source as a parameter of every operation.
 
 ## the contract and tests
 
@@ -1741,14 +1753,16 @@ prepares a server of its own:
 | `rest_pre_dispatch`, at `PHP_INT_MIN` | writes the route of a request in one form before WordPress matches it, where that form lies on a route of the library |
 | `rest_request_before_callbacks`, at `PHP_INT_MIN` | takes back a request on a route of the library whose body WordPress read as broken JSON, so the library responds to it |
 | `rest_request_after_callbacks`, at `PHP_INT_MIN` | puts the document of a denial in place of the `WP_Error` its permission callback returned |
-| `rest_post_dispatch`, at `PHP_INT_MIN` | serves the response of the library for its routes, and converts every error WordPress raises on a route of the library into a JSON:API error document |
-| `rest_pre_serve_request`, at `PHP_INT_MIN` | removes the `Content-Type` WordPress sent before dispatch from a response of the library that has none, a 204 or a 304, and sends a status WordPress does not know |
+| `rest_post_dispatch`, at `PHP_INT_MIN` | serves the response of the library for its routes; removes the `_fields` of the body from a request, and that of the query where the response holds no document; converts every error WordPress raises on a route of the library into a JSON:API error document |
+| `rest_pre_serve_request`, at `PHP_INT_MIN` | removes the `Content-Type` WordPress sent before dispatch from a response of the library that has none, a 204 or a 304; sends the media type of a script for a document `_jsonp` wraps; sends a status WordPress does not know |
 | `rest_pre_serve_request`, at `PHP_INT_MAX` | writes a content of another media type, after every other callback, which may still send a header field |
 
 a declaration the library refuses throws there, on the first REST request of the process.
 
-the library defines no hook of its own: a hook name is global to the process, and two plugins may
-bundle two copies of the library.
+the library defines one hook of its own, the filter `polunich_wp_jsonapi_query_parameter_handling` (see
+[query parameters of WordPress and other plugins](#query-parameters-of-wordpress-and-other-plugins)).
+a hook name is global to the process, and two plugins may bundle two copies of the library under two
+namespaces, so the filter carries text alone and names the API by its REST namespace.
 
 a closure that returns an `Api` another registration returned already is refused with `LogicException`,
 since that API would register every route twice.
@@ -1764,6 +1778,11 @@ library takes such a request back, so it responds to its permission, `Accept` an
 to the body last, as for any other request. the permission callback returns a denial as a `WP_Error` of
 the library, and the library puts its own document in place of it on `rest_request_after_callbacks`.
 
+while a customizer preview holds unsaved changes, its script sends every ajax request of jQuery as a
+POST, with any other method in `_method`, and appends the changes to the body, whatever the media type.
+the library reads the request its caller wrote: it drops the changes, and reads the data of a GET or a
+HEAD, which such a POST holds in its body, as query parameters.
+
 the response of the library passes the filters of WordPress as the response of any route does. a
 callback of `rest_request_after_callbacks` or `rest_post_dispatch` that runs after the library's, at a
 priority above `PHP_INT_MIN` or added after it, reads the document, a denial included, as a
@@ -1777,15 +1796,105 @@ priority above `PHP_INT_MIN` or added after it, reads the document, a denial inc
 
 the query parameters, the method and the paths WordPress handles itself meet the library as follows:
 
-- `rest_route`, `_method` and `_wpnonce` are consumed by WordPress and pass;
-- `_fields`, `_embed`, `_envelope`, `_jsonp` and `_locale` change a response of WordPress, so a route
-  of the library refuses them with 400 and the parameter;
+- a query parameter WordPress reads passes or gets 400 by its handling, which the API and the site may
+  change (see
+  [query parameters of WordPress and other plugins](#query-parameters-of-wordpress-and-other-plugins));
 - `OPTIONS` stays WordPress's response, whose `Allow` names the methods whose permission lets the
   request through;
 - a path that lies on a route of the library and matches none, an id its codec refuses or a method no
   handler of the path responds to, is WordPress's `rest_no_route`, 404, as a JSON:API error document;
 - a path of the namespace that lies on no route of the library, and a route another plugin registers
   on the namespace, keep WordPress's response and the plugin's own.
+
+### query parameters of WordPress and other plugins
+
+a route refuses a query parameter it does not declare with 400 `unsupported_query_parameter`, as
+JSON:API asks, unless the parameter has a handling, a case of `Query\ParameterHandling`:
+
+| case | in the filter | a request with the parameter | the links |
+|---|---|---|---|
+| `Pass` | `pass` | is served, and the library ignores the parameter | leave it out |
+| `Carry` | `carry` | is served, and the library ignores the parameter | the top-level self link and the pagination links of the primary data carry it as the client wrote it |
+| `Refuse` | `refuse` | gets 400 | |
+
+these are the handlings without a call of the API or a callback of the filter; any other name is refused:
+
+| parameters | handling | why |
+|---|---|---|
+| `_method`, `_wpnonce` | `Pass` | WordPress applies the method and authenticates the request before the library reads it |
+| `customize_preview_nonce`, `customize_messenger_channel` | `Pass` | a customizer preview adds them |
+| `doing_wp_cron` | `Pass` | the redirect of `ALTERNATE_WP_CRON` adds it to a GET |
+| the `name` of a security scheme with `type` `apiKey` and `in` `query` | `Pass` | it authenticates the request, on every route of the API |
+| `_locale` | `Carry` | `wp.apiFetch` adds `_locale=user` to every request, and WordPress takes the locale from it |
+| `wp_theme_preview` | `Carry` | a site editor preview adds it, and WordPress takes the theme from it |
+| `customize_changeset_uuid`, `customize_autosaved`, `customize_theme` | `Carry` | a customizer preview adds them, and WordPress takes the settings and the theme from them |
+| `_fields`, `_embed`, `_envelope`, `_jsonp`, `_pretty` | `Refuse` | WordPress changes the response by them after dispatch |
+
+a name with a leading low line is no legal member name, and JSON:API asks 400 for it, so an API departs
+from JSON:API where it lets one pass, as it does by default for `_method`, `_wpnonce` and `_locale`.
+
+the plugin of the API changes a handling in its declaration:
+
+```php
+use Polunich\WpJsonApi\Query\ParameterHandling;
+
+$builder
+    ->queryParameterHandling('lang', ParameterHandling::Carry)
+    ->queryParameterHandling('utm_source', ParameterHandling::Pass)
+    ->queryParameterHandling('_locale', ParameterHandling::Refuse);
+```
+
+the site and the other plugins change it after the declaration, through a filter:
+
+```php
+add_filter(
+    'polunich_wp_jsonapi_query_parameter_handling',
+    static function (array $handlings, string $restNamespace): array {
+        if ($restNamespace === 'acme/v1') {
+            $handlings['lang'] = 'carry';
+            $handlings['_fields'] = 'pass';
+            unset($handlings['wp_theme_preview']);
+        }
+
+        return $handlings;
+    },
+    10,
+    2,
+);
+```
+
+- the filter gets the handlings by the name of the parameter, and the REST namespace of the API. the
+  array it returns replaces the handlings, so a name it leaves out is refused;
+- it runs once per request, before the operation, so a callback that throws fails the request with 500
+  and nothing is written. neither `build()` nor the contract calls it;
+- a parameter the route declares and a language parameter are read whatever the handling;
+- a name is the base name PHP decodes, without brackets and with `_` for a space or a dot.
+
+some handlings are fixed, in the declaration and in the filter alike:
+
+- `rest_route` has no handling: it always passes, since it names the route on a site without pretty
+  permalinks;
+- a nonce and the key of a security scheme pass or are refused, and no link carries them, even where the
+  route declares the parameter: a URL is shared, logged and stored where a credential must not be. a
+  client adds its key to each link it follows, as it sends a header field. a self link without the key
+  departs from JSON:API, where it "must contain the query parameters provided by the client to generate
+  the response document";
+- `_method` passes or is refused, since WordPress would apply it to the GET of a link;
+- a family of JSON:API and a language parameter have no handling: the declaration decides on them.
+
+`build()` refuses a handling these rules exclude with `InvalidArgumentException`. one the filter returns, or
+a value that is no handling, is reported through `_doing_it_wrong()`, which sends the header field
+`X-WP-DoingItWrong` under `WP_DEBUG`, and the handling of the API stays.
+
+an endpoint with a response in another media type refuses `_envelope` whatever its handling, since the
+JSON of the envelope cannot hold such a response.
+
+where an API lets `_fields`, `_envelope` or `_jsonp` pass, WordPress applies it to the JSON:API documents
+of the library, and the response is not the one the contract describes. a response without a
+document, a 204 or a content of another media type, is sent as it is under `_fields` and `_jsonp`.
+`_pretty` indents the JSON and changes nothing else.
+WordPress reads `_fields` from a body too; one there has no effect on a response of the library.
+`_embed` has no effect, since a JSON:API document holds none of the links WordPress embeds.
 
 ### links
 
@@ -1816,8 +1925,8 @@ Application Passwords, they are available and the request carries Basic credenti
 - CORS: `rest_send_cors_headers()` and its filters are the site's policy;
 - the no-cache header fields WordPress sends for a logged-in user;
 - `X-Robots-Tag`, `X-Content-Type-Options` and the `Link` of the API root;
-- `_envelope` and `_jsonp`, which WordPress applies after dispatch, so it may still wrap a response
-  the library refused.
+- `_envelope`, `_jsonp` and `_pretty`, which WordPress applies after dispatch, so it may still wrap or
+  indent the error response of a request the library refused.
 
 ### the integration suite
 
@@ -1829,7 +1938,8 @@ PHP 8.3 and WordPress 7.1 on PHP 8.3, 8.4 and 8.5.
 the library follows semantic versioning: a major release is the one that may break the public API,
 and a minor or a patch release keeps it compatible. the public API is every class, interface, enum
 and trait below `Polunich\WpJsonApi` that carries no `@internal` tag, with the public and protected
-members of each that carry none either. a class or a member marked `@internal` may change in any
+members of each that carry none either, and the filter `polunich_wp_jsonapi_query_parameter_handling`
+with its arguments. a class or a member marked `@internal` may change in any
 release, and nothing below `Polunich\WpJsonApi\Tests` is public API.
 
 PHPStan keeps the tag in step with that set: `tests/Architecture/PublicApiCheck.php` reports a class

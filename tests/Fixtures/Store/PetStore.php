@@ -27,7 +27,6 @@ use Override;
 use Polunich\WpJsonApi\Operation\AddToRelationship;
 use Polunich\WpJsonApi\Operation\CreateResource;
 use Polunich\WpJsonApi\Operation\DeleteResource;
-use Polunich\WpJsonApi\Operation\Identifier;
 use Polunich\WpJsonApi\Operation\Linkage;
 use Polunich\WpJsonApi\Operation\Precondition;
 use Polunich\WpJsonApi\Operation\RemoveFromRelationship;

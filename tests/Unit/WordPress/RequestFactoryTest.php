@@ -162,6 +162,29 @@ final class RequestFactoryTest extends TestCase
         yield 'PATCH' => ['PATCH'];
     }
 
+    public function testARequestTheCustomizerRewroteIsReadAsItsCallerWroteIt(): void
+    {
+        $changeset = ['customize_changeset_uuid' => '5f0b8a52-3c1e-4d53-9a53-0f2f5c1c8f10'];
+        $changes = '&customized=%7B%22blogname%22%3A%22A+preview%22%7D';
+        $reading = new WP_REST_Request('GET', '/acme/v1/pets');
+        $reading->set_header('Content-Type', 'application/x-www-form-urlencoded; charset=UTF-8');
+        $reading->set_header('Content-Length', '72');
+        $reading->set_query_params($changeset);
+        $reading->set_body('sort=name' . $changes);
+        $form = new WP_REST_Request('POST', '/acme/v1/pets');
+        $form->set_header('Content-Type', 'application/x-www-form-urlencoded; charset=UTF-8');
+        $form->set_query_params($changeset);
+        $form->set_body('name=Rex' . $changes);
+
+        $read = (new RequestFactory(0))->fromWordPress($reading);
+        $written = (new RequestFactory(0))->fromWordPress($form);
+
+        self::assertSame([...$changeset, 'sort' => 'name'], $read->query);
+        self::assertFalse($read->hasContent());
+        self::assertSame(['name' => 'Rex'], $written->form);
+        self::assertSame('name=Rex', $written->body);
+    }
+
     public function testAMultipartBodyTakesTheFieldsAndFilesPhpStored(): void
     {
         $request = new WP_REST_Request('POST', '/acme/v1/pets/1/photos');

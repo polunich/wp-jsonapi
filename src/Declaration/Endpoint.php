@@ -171,8 +171,8 @@ final class Endpoint
      * @param Codec<mixed> $codec
      *
      * @throws InvalidArgumentException when the name is no legal member name,
-     *                                  names a family of the specification, is one WordPress reads,
-     *                                  or is declared twice
+     *                                  names a family of the specification,
+     *                                  is `rest_route`, or is declared twice
      */
     public function queryParameter(string $name, Codec $codec, bool $required = false): self
     {

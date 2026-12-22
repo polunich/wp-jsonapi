@@ -42,6 +42,7 @@ use Polunich\WpJsonApi\Http\Response;
 use Polunich\WpJsonApi\Http\ServerRequest;
 use Polunich\WpJsonApi\Metadata\EndpointMetadata;
 use Polunich\WpJsonApi\Metadata\LanguageSources;
+use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Routing\RouteTarget;
 use UnexpectedValueException;
 
@@ -82,8 +83,12 @@ final readonly class ResponseBuilder
     }
 
     /**
-     * @param MediaType $contentType     the response media type, ext and profile included
-     * @param ?string   $contentLanguage the content language tag, null when none was resolved
+     * @param ParameterHandlings $handlings       those of the request,
+     *                                            which its links follow
+     * @param MediaType          $contentType     the response media type,
+     *                                            ext and profile included
+     * @param ?string            $contentLanguage the content language tag,
+     *                                            null when none was resolved
      *
      * @throws InvalidArgumentException when the primary data holds one type and id pair twice
      * @throws LogicException           when the result is of a class this library does not know,
@@ -99,12 +104,13 @@ final readonly class ResponseBuilder
         Result $result,
         RouteTarget $target,
         ServerRequest $request,
+        ParameterHandlings $handlings,
         MediaType $contentType,
         ?string $contentLanguage,
     ): Response {
         return $this->message(
             $result,
-            $this->documents->document($result, $target, $request, $contentType),
+            $this->documents->document($result, $target, $request, $handlings, $contentType),
             $request,
             $contentType,
             $contentLanguage,
@@ -112,6 +118,9 @@ final readonly class ResponseBuilder
     }
 
     /**
+     * @param ParameterHandlings $handlings those of the request,
+     *                                      which its links follow
+     *
      * @throws InvalidArgumentException when the primary data holds one type and id pair twice,
      *                                  or the path of the request holds no value of a parameter
      *                                  of the endpoint
@@ -127,6 +136,7 @@ final readonly class ResponseBuilder
         Result $result,
         EndpointMetadata $endpoint,
         ServerRequest $request,
+        ParameterHandlings $handlings,
         MediaType $contentType,
         ?string $contentLanguage,
     ): Response {
@@ -136,7 +146,7 @@ final readonly class ResponseBuilder
 
         return $this->message(
             $result,
-            $this->documents->endpointDocument($result, $endpoint, $request, $contentType),
+            $this->documents->endpointDocument($result, $endpoint, $request, $handlings, $contentType),
             $request,
             $contentType,
             $contentLanguage,

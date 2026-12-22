@@ -30,12 +30,13 @@ use Polunich\WpJsonApi\Error\ErrorList;
 use Polunich\WpJsonApi\Error\StatusSelector;
 use Polunich\WpJsonApi\Metadata\Cardinality;
 use Polunich\WpJsonApi\Metadata\ParameterFamilies;
+use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Metadata\QueryParameterMetadata;
 use Polunich\WpJsonApi\Metadata\RouteQuery;
-use Polunich\WpJsonApi\Metadata\WordPressReservedParameters;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Parsing\QueryParameterGuard;
 use Polunich\WpJsonApi\Query\ParameterFamily;
+use Polunich\WpJsonApi\Query\ParameterHandling;
 use Polunich\WpJsonApi\Tests\Fixtures\Parsing\CollectedProblems;
 use ReflectionClass;
 
@@ -56,22 +57,6 @@ final class QueryParameterGuardTest extends TestCase
         'sort' => '-created',
         'filter' => ['city' => ['@eq' => 'Kyiv']],
         'page' => ['size' => '3'],
-    ];
-
-    /**
-     * mirrors `WordPressReservedParameters::CONSUMED` and `WordPressReservedParameters::REFUSED`
-     *
-     * @var list<string>
-     */
-    private const RESERVED = [
-        'rest_route',
-        '_method',
-        '_wpnonce',
-        '_fields',
-        '_embed',
-        '_envelope',
-        '_jsonp',
-        '_locale',
     ];
 
     /**
@@ -269,7 +254,33 @@ final class QueryParameterGuardTest extends TestCase
     {
         $errors = self::errorList();
         self::check(
-            ['rest_route' => '/acme/v1/pets', '_method' => 'PATCH', '_wpnonce' => 'abc123'],
+            [
+                'rest_route' => '/acme/v1/pets',
+                '_method' => 'PATCH',
+                '_wpnonce' => 'abc123',
+                'customize_preview_nonce' => 'def456',
+                'customize_messenger_channel' => 'preview-0',
+                'doing_wp_cron' => '1767225600.0000000000000000000000',
+            ],
+            OperationKind::FetchCollection,
+            null,
+            $errors,
+        );
+
+        self::assertSame([], CollectedProblems::of($errors));
+    }
+
+    public function testTheParametersALinkCarriesForWordPressArePassedOver(): void
+    {
+        $errors = self::errorList();
+        self::check(
+            [
+                '_locale' => 'user',
+                'wp_theme_preview' => 'twentytwentyfive',
+                'customize_changeset_uuid' => '5f0b8a52-3c1e-4d53-9a53-0f2f5c1c8f10',
+                'customize_autosaved' => 'on',
+                'customize_theme' => 'twentytwentyfive',
+            ],
             OperationKind::FetchCollection,
             null,
             $errors,
@@ -282,31 +293,16 @@ final class QueryParameterGuardTest extends TestCase
     {
         $errors = self::errorList();
         self::check(
-            ['_fields' => 'id', '_embed' => '1', '_envelope' => '1', '_jsonp' => 'cb', '_locale' => 'user'],
+            ['_fields' => 'id', '_embed' => '1', '_envelope' => '1', '_jsonp' => 'cb', '_pretty' => '1'],
             OperationKind::FetchCollection,
             null,
             $errors,
         );
 
         self::assertSame(
-            ['_fields', '_embed', '_envelope', '_jsonp', '_locale'],
+            ['_fields', '_embed', '_envelope', '_jsonp', '_pretty'],
             array_column(CollectedProblems::of($errors), 1),
         );
-    }
-
-    /**
-     * `check()` refuses a reserved parameter before it admits a family,
-     * which matters only once a family takes a reserved name; this pins that none does
-     */
-    public function testNoParameterOfWordPressIsAFamilyOfTheSpecification(): void
-    {
-        foreach (self::RESERVED as $name) {
-            self::assertTrue(
-                WordPressReservedParameters::isConsumed($name) !== WordPressReservedParameters::isRefused($name),
-                'the parameter ' . $name . ' is consumed or refused and not both',
-            );
-            self::assertArrayNotHasKey($name, self::FAMILY_SAMPLES, 'the parameter ' . $name);
-        }
     }
 
     public function testARefusedParameterIsNamedWithTheKeysBeneathIt(): void
@@ -357,7 +353,7 @@ final class QueryParameterGuardTest extends TestCase
     public function testAnEndpointProcessesTheFamiliesItDeclares(): void
     {
         $errors = self::errorList();
-        (new QueryParameterGuard([]))->check(
+        (new QueryParameterGuard())->check(
             [
                 'createdAfter' => '2026-01-01',
                 'priceRange' => ['min' => '10'],
@@ -365,6 +361,7 @@ final class QueryParameterGuardTest extends TestCase
                 'include' => 'pet',
             ],
             self::route([ParameterFamily::Fields], ['createdAfter', 'priceRange']),
+            ParameterHandlings::ofWordPress(),
             $errors,
         );
 
@@ -377,9 +374,10 @@ final class QueryParameterGuardTest extends TestCase
     public function testAnEndpointRefusesAParameterItDoesNotDeclare(): void
     {
         $errors = self::errorList();
-        (new QueryParameterGuard([]))->check(
+        (new QueryParameterGuard())->check(
             ['createdBefore' => '2026-01-01', 'rest_route' => '/acme/v1/orders/export'],
             self::route([], ['createdAfter']),
+            ParameterHandlings::ofWordPress(),
             $errors,
         );
 
@@ -391,13 +389,15 @@ final class QueryParameterGuardTest extends TestCase
 
     public function testEveryRouteTakesTheLanguageParametersInAnyShape(): void
     {
-        $guard = new QueryParameterGuard(['uiLocale', 'lang-code']);
+        $guard = new QueryParameterGuard();
+        $handlings = ParameterHandlings::ofWordPress(['uiLocale', 'lang-code']);
 
         foreach ([OperationKind::FetchResource, OperationKind::DeleteResource, null] as $kind) {
             $errors = self::errorList();
             $guard->check(
                 ['uiLocale' => ['uk'], 'lang-code' => '', 'locale' => 'uk'],
                 self::route(ParameterFamilies::processedBy($kind, null), []),
+                $handlings,
                 $errors,
             );
 
@@ -408,9 +408,47 @@ final class QueryParameterGuardTest extends TestCase
         }
 
         $errors = self::errorList();
-        $guard->check(['uiLocale' => 'uk'], self::route([], ['createdAfter']), $errors);
+        $guard->check(['uiLocale' => 'uk'], self::route([], ['createdAfter']), $handlings, $errors);
 
         self::assertSame([], CollectedProblems::of($errors));
+    }
+
+    public function testTheHandlingsDecideOnANameTheRouteDoesNotDeclare(): void
+    {
+        $handlings = ParameterHandlings::ofWordPress()
+            ->with('_locale', ParameterHandling::Refuse)
+            ->with('_fields', ParameterHandling::Pass)
+            ->with('lang', ParameterHandling::Carry)
+            ->with('createdAfter', ParameterHandling::Refuse);
+        $errors = self::errorList();
+
+        (new QueryParameterGuard())->check(
+            ['_locale' => 'user', '_fields' => 'data', 'lang' => ['uk'], 'createdAfter' => '2026-01-01'],
+            self::route([], ['createdAfter']),
+            $handlings,
+            $errors,
+        );
+
+        self::assertSame(
+            [['unsupported_query_parameter', '_locale', ['name' => '_locale']]],
+            CollectedProblems::of($errors),
+        );
+    }
+
+    public function testAParameterTheRouteRefusesIsRefusedWhateverItsHandling(): void
+    {
+        $handlings = ParameterHandlings::ofWordPress()->with('_envelope', ParameterHandling::Pass);
+        $errors = self::errorList();
+        $guard = new QueryParameterGuard();
+
+        $guard->check(['_envelope' => '1'], new RouteQuery([], []), $handlings, $errors);
+        self::assertSame([], CollectedProblems::of($errors));
+
+        $guard->check(['_envelope' => '1'], new RouteQuery([], [], ['_envelope']), $handlings, $errors);
+        self::assertSame(
+            [['unsupported_query_parameter', '_envelope', ['name' => '_envelope']]],
+            CollectedProblems::of($errors),
+        );
     }
 
     public function testARequestWithoutQueryParametersIsRefusedNothing(): void
@@ -430,9 +468,10 @@ final class QueryParameterGuardTest extends TestCase
         ?Cardinality $cardinality,
         ErrorList $errors,
     ): void {
-        (new QueryParameterGuard([]))->check(
+        (new QueryParameterGuard())->check(
             $query,
             self::route(ParameterFamilies::processedBy($kind, $cardinality), []),
+            ParameterHandlings::ofWordPress(),
             $errors,
         );
     }

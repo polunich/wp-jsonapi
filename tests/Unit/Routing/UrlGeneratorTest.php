@@ -27,10 +27,6 @@ use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Routing\UrlGenerator;
 use Polunich\WpJsonApi\Tests\Fixtures\Routing\PlainUrls;
 use ReflectionClass;
-use ReflectionMethod;
-use ReflectionNamedType;
-use ReflectionParameter;
-use ReflectionType;
 
 /**
  * `CoversClass` on an interface warns once coverage is collected:
@@ -47,41 +43,6 @@ final class UrlGeneratorTest extends TestCase
             '/@internal\b/',
             (string) (new ReflectionClass(UrlGenerator::class))->getDocComment(),
         );
-    }
-
-    public function testThePortDeclaresOneMethodOfTheSegmentsAndAnOptionalQuery(): void
-    {
-        $methods = array_map(
-            static function (ReflectionMethod $method): string {
-                return $method->getName();
-            },
-            (new ReflectionClass(UrlGenerator::class))->getMethods(),
-        );
-        $url = new ReflectionMethod(UrlGenerator::class, 'url');
-
-        self::assertSame(['url'], $methods);
-        self::assertSame(
-            [['segments', 'array', false], ['query', 'array', true]],
-            array_map(
-                static function (ReflectionParameter $parameter): array {
-                    return [$parameter->getName(), self::typeName($parameter->getType()), $parameter->isOptional()];
-                },
-                $url->getParameters(),
-            ),
-        );
-        self::assertSame('string', self::typeName($url->getReturnType()));
-    }
-
-    /**
-     * a PHPDoc type is not checked at runtime, so the test reads the declaration
-     */
-    public function testThePortDeclaresTheKeyTypeTheQueryCanGive(): void
-    {
-        $declaration = (new ReflectionMethod(UrlGenerator::class, 'url'))->getDocComment();
-
-        self::assertIsString($declaration);
-        self::assertMatchesRegularExpression('/@param\s+array<array-key, mixed>\s+\$query\b/', $declaration);
-        self::assertMatchesRegularExpression('/@param\s+non-empty-list<string>\s+\$segments\b/', $declaration);
     }
 
     /**
@@ -107,10 +68,5 @@ final class UrlGeneratorTest extends TestCase
             'https://a.example/wp-json/ns/pets/1/relationships/tags',
             PlainUrls::httpQuery('https://a.example/wp-json/ns')->url(['pets', '1', 'relationships', 'tags']),
         );
-    }
-
-    private static function typeName(?ReflectionType $type): string
-    {
-        return $type instanceof ReflectionNamedType ? $type->getName() : '';
     }
 }

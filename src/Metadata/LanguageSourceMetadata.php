@@ -43,11 +43,19 @@ final readonly class LanguageSourceMetadata
     /**
      * @throws InvalidArgumentException when the name is no legal member name,
      *                                  names a family of the specification,
-     *                                  or is one WordPress reads
+     *                                  is `rest_route` or a nonce of WordPress
      */
     public static function queryParameter(string $name): self
     {
         CustomQueryParameterName::check($name);
+
+        if (in_array($name, WordPressQueryParameters::CREDENTIALS, true)) {
+            throw new InvalidArgumentException(sprintf(
+                'the query parameter "%s" names no language: WordPress reads a nonce from it, and every link carries'
+                . ' the language of the request',
+                $name,
+            ));
+        }
 
         return new self($name);
     }

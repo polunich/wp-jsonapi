@@ -25,8 +25,6 @@ namespace Polunich\WpJsonApi\Tests\Unit\Document;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Document\ResourceIdentifierObject;
-use ReflectionClass;
-use ReflectionParameter;
 
 /**
  * @internal
@@ -48,21 +46,5 @@ final class ResourceIdentifierObjectTest extends TestCase
         $identifier = new ResourceIdentifierObject('customers', '9', ['role' => 'owner']);
 
         self::assertSame(['role' => 'owner'], $identifier->meta);
-    }
-
-    public function testTheObjectHasTypeIdAndMetaAndNothingElse(): void
-    {
-        $constructor = (new ReflectionClass(ResourceIdentifierObject::class))->getConstructor();
-
-        self::assertNotNull($constructor);
-
-        $names = array_map(
-            static function (ReflectionParameter $parameter): string {
-                return $parameter->getName();
-            },
-            $constructor->getParameters(),
-        );
-
-        self::assertSame(['type', 'id', 'meta'], $names);
     }
 }

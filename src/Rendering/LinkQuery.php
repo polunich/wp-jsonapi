@@ -26,15 +26,19 @@ use OutOfBoundsException;
 use Polunich\WpJsonApi\Http\ServerRequest;
 use Polunich\WpJsonApi\Metadata\EndpointMetadata;
 use Polunich\WpJsonApi\Metadata\LanguageSources;
+use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Metadata\ResourceRegistry;
 use Polunich\WpJsonApi\Metadata\Route;
 use Polunich\WpJsonApi\Metadata\RouteQuery;
+use Polunich\WpJsonApi\Query\ParameterHandling;
 
 /**
- * the query of a link: those parameters of the request that the route it leads to reads
- * (`Metadata\RouteQuery`) and the language parameters, as the client wrote them.
+ * the queries of the links in the response to one request.
+ * a link repeats, as the client wrote it, each parameter of the request
+ * whose handling on the route it leads to is `Carry`
+ * (`Metadata\ParameterHandlings`).
  * any other would break the link: the read a write links to responds with 400
- * to a parameter only the write reads, and WordPress applies a consumed one,
+ * to a parameter only the write reads, and WordPress applies one that passes,
  * such as `_method`, to the GET of the link as well
  *
  * @internal
@@ -42,6 +46,8 @@ use Polunich\WpJsonApi\Metadata\RouteQuery;
 final readonly class LinkQuery
 {
     public function __construct(
+        private ServerRequest $request,
+        private ParameterHandlings $handlings,
         private ResourceRegistry $resources,
         private LanguageSources $languageSources,
     ) {}
@@ -51,17 +57,38 @@ final readonly class LinkQuery
      *
      * @throws OutOfBoundsException when the type or the relationship of the route is not declared
      */
-    public function to(Route $route, ServerRequest $request): array
+    public function to(Route $route): array
     {
-        return $this->kept(RouteQuery::ofRoute($route, $this->resources), $request);
+        return $this->carried(RouteQuery::ofRoute($route, $this->resources));
     }
 
     /**
      * @return array<array-key, mixed>
      */
-    public function toEndpoint(EndpointMetadata $endpoint, ServerRequest $request): array
+    public function toEndpoint(EndpointMetadata $endpoint): array
     {
-        return $this->kept(RouteQuery::ofEndpoint($endpoint), $request);
+        return $this->carried(RouteQuery::ofEndpoint($endpoint));
+    }
+
+    /**
+     * the query of a link to the monitor of an accepted write,
+     * a resource the request did not address.
+     * what the route of the request read is left out:
+     * the monitor's route may refuse it, or read it as a parameter of its own.
+     * a language parameter and one that is carried by its handling
+     * mean the same on every route
+     *
+     * @param Route $route responds to the fetch of the monitor
+     *
+     * @return array<array-key, mixed>
+     *
+     * @throws OutOfBoundsException when the type of the route is not declared
+     */
+    public function toMonitor(Route $route): array
+    {
+        $refused = RouteQuery::ofRoute($route, $this->resources)->refused;
+
+        return $this->carried(new RouteQuery([], [], $refused));
     }
 
     /**
@@ -70,27 +97,24 @@ final readonly class LinkQuery
      *
      * @return array<array-key, mixed>
      */
-    public function language(ServerRequest $request): array
+    public function language(): array
     {
-        return $this->languageSources->linkQuery($request);
+        return $this->languageSources->linkQuery($this->request);
     }
 
     /**
      * @return array<array-key, mixed>
      */
-    private function kept(RouteQuery $route, ServerRequest $request): array
+    private function carried(RouteQuery $route): array
     {
-        $languages = $this->languageSources->queryParameters();
-        $kept = [];
+        $carried = [];
 
-        foreach ($request->query as $key => $value) {
-            $name = (string) $key;
-
-            if ($route->reads($name) || in_array($name, $languages, true)) {
-                $kept[$key] = $value;
+        foreach ($this->request->query as $key => $value) {
+            if ($this->handlings->handlingOf((string) $key, $route) === ParameterHandling::Carry) {
+                $carried[$key] = $value;
             }
         }
 
-        return $kept;
+        return $carried;
     }
 }
