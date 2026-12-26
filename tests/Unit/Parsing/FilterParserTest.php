@@ -32,8 +32,10 @@ use Polunich\WpJsonApi\Codec\BooleanCodec;
 use Polunich\WpJsonApi\Codec\Codec;
 use Polunich\WpJsonApi\Codec\DecodeException;
 use Polunich\WpJsonApi\Codec\IntegerCodec;
+use Polunich\WpJsonApi\Codec\Lifecycle;
 use Polunich\WpJsonApi\Codec\NullableCodec;
 use Polunich\WpJsonApi\Codec\NumberCodec;
+use Polunich\WpJsonApi\Codec\ObjectCodec;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\Schema\JsonType;
 use Polunich\WpJsonApi\Codec\Schema\Schema;
@@ -41,6 +43,7 @@ use Polunich\WpJsonApi\Codec\StringCodec;
 use Polunich\WpJsonApi\Codec\UuidCodec;
 use Polunich\WpJsonApi\Codec\Violation;
 use Polunich\WpJsonApi\Codec\ViolationCode;
+use Polunich\WpJsonApi\Codec\VisibilityFilter;
 use Polunich\WpJsonApi\Error\ErrorCode;
 use Polunich\WpJsonApi\Error\ErrorDescription;
 use Polunich\WpJsonApi\Error\ErrorList;
@@ -447,6 +450,32 @@ final class FilterParserTest extends TestCase
     }
 
     /**
+     * a filter is a query, and `weight` is visible in a create and in `Read`
+     */
+    public function testTheOperandIsReadInThePhaseOfAQuery(): void
+    {
+        $dimensions = new ObjectCodec(
+            ['height' => new IntegerCodec(), 'weight' => new IntegerCodec()],
+            visibility: ['weight' => [Lifecycle::Create, Lifecycle::Read]],
+        );
+        $parser = self::parser(resources: new ResourceRegistry([Samples::resource(
+            'pets',
+            attributes: [Samples::attribute('dimensions', codec: $dimensions, operators: ['@eq'])],
+            capabilities: [Capability::CollectionReader],
+        )]));
+        $errors = self::errorList();
+
+        self::assertNull($parser->parse(
+            ['dimensions' => ['@eq' => ['height' => '30', 'weight' => '4']]],
+            'pets',
+            $errors,
+        ));
+        self::assertSame(['member_not_allowed'], self::codes($errors));
+        self::assertSame(['member' => 'weight'], self::problems($errors)[0]->parameters);
+        self::assertSame('filter[dimensions][@eq][weight]', self::problems($errors)[0]->parameter);
+    }
+
+    /**
      * @param array<array-key, mixed> $filter
      * @param array<string, scalar>   $parameters
      */
@@ -753,10 +782,13 @@ final class FilterParserTest extends TestCase
      * `pets.breeder` declares `notFilterable()`, and no condition passes through `pets.groomer`:
      * `groomers` declare no operator.
      * the condition of `club` lies one relationship further, at `cities.name`:
-     * beyond the include depth of `pets`, within that of `reports`
+     * beyond the include depth of `pets`, within that of `reports`;
+     * a test that needs other resources passes its own registry
      */
-    private static function parser(NamingPolicy $naming = NamingPolicy::SnakeCase): FilterParser
-    {
+    private static function parser(
+        NamingPolicy $naming = NamingPolicy::SnakeCase,
+        ?ResourceRegistry $resources = null,
+    ): FilterParser {
         $suppliers = Samples::resource('suppliers', attributes: [Samples::attribute('name', operators: ['@eq'])]);
 
         $customers = Samples::resource(
@@ -815,7 +847,16 @@ final class FilterParserTest extends TestCase
             'an API',
             '1.0.0',
             'acme/v1',
-            new ResourceRegistry([$pets, $customers, $suppliers, $orders, $reports, $groomers, $clubs, $cities]),
+            $resources ?? new ResourceRegistry([
+                $pets,
+                $customers,
+                $suppliers,
+                $orders,
+                $reports,
+                $groomers,
+                $clubs,
+                $cities,
+            ]),
             [],
             [],
             Samples::operators([
@@ -840,7 +881,7 @@ final class FilterParserTest extends TestCase
              * @return array<string, int>
              */
             #[Override]
-            public function decode(mixed $input, Pointer $pointer): array
+            public function decode(mixed $input, Pointer $pointer, ?VisibilityFilter $visibilityFilter = null): array
             {
                 if (!$input instanceof stdClass) {
                     throw new DecodeException([
@@ -885,7 +926,7 @@ final class FilterParserTest extends TestCase
             }
 
             #[Override]
-            public function schema(): Schema
+            public function schema(?VisibilityFilter $visibilityFilter = null): Schema
             {
                 return new Schema(type: JsonType::Object, additionalProperties: new Schema(type: JsonType::Integer));
             }

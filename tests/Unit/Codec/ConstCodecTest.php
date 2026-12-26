@@ -25,11 +25,15 @@ namespace Polunich\WpJsonApi\Tests\Unit\Codec;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\Codec;
 use Polunich\WpJsonApi\Codec\ConstCodec;
+use Polunich\WpJsonApi\Codec\FilteredCall;
 use Polunich\WpJsonApi\Codec\Pointer;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\FilterDeprecations;
 use Polunich\WpJsonApi\Tests\Fixtures\Codec\FirstViolation;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 
 /**
  * @internal
@@ -39,7 +43,7 @@ final class ConstCodecTest extends TestCase
 {
     public function testTheConstantIsReturned(): void
     {
-        self::assertSame('pets', (new ConstCodec('pets'))->decode('pets', Pointer::root()));
+        self::assertSame('pets', (new ConstCodec('pets'))->decode('pets', Pointer::root(), Phases::ofCreate()));
     }
 
     public function testAnotherValueIsRefused(): void
@@ -55,7 +59,7 @@ final class ConstCodecTest extends TestCase
     {
         $codec = new ConstCodec($value);
 
-        self::assertSame($value, $codec->decode($input, Pointer::root()));
+        self::assertSame($value, $codec->decode($input, Pointer::root(), Phases::ofCreate()));
     }
 
     /**
@@ -100,7 +104,7 @@ final class ConstCodecTest extends TestCase
         $codec = new ConstCodec(null);
 
         self::assertNull(self::decode($codec, null));
-        self::assertSame(['type' => 'null'], get_object_vars($codec->schema()->toObject()));
+        self::assertSame(['type' => 'null'], get_object_vars($codec->schema(Phases::ofCreate())->toObject()));
 
         $violation = FirstViolation::of($codec, 'pets');
 
@@ -114,7 +118,7 @@ final class ConstCodecTest extends TestCase
     #[DataProvider('schemasOfAConstant')]
     public function testTheSchemaNamesTheTypeOfTheConstant(string|int|float|bool $value, array $expected): void
     {
-        self::assertSame($expected, get_object_vars((new ConstCodec($value))->schema()->toObject()));
+        self::assertSame($expected, get_object_vars((new ConstCodec($value))->schema(Phases::ofCreate())->toObject()));
     }
 
     /**
@@ -149,6 +153,22 @@ final class ConstCodecTest extends TestCase
      */
     private static function decode(Codec $codec, mixed $input): mixed
     {
-        return $codec->decode($input, Pointer::root());
+        return FilteredCall::decode($codec, $input, Pointer::root(), Phases::ofCreate());
+    }
+
+    #[IgnoreDeprecations]
+    public function testDecodeWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(ConstCodec::class, 'decode'));
+
+        (new ConstCodec('pets'))->decode('pets', Pointer::root());
+    }
+
+    #[IgnoreDeprecations]
+    public function testSchemaWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(ConstCodec::class, 'schema'));
+
+        (new ConstCodec('pets'))->schema();
     }
 }

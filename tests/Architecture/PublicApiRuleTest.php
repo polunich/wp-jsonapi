@@ -44,6 +44,8 @@ use Polunich\WpJsonApi\Authentication\Challenge;
 use Polunich\WpJsonApi\Authentication\ChallengeProvider;
 use Polunich\WpJsonApi\Authentication\Identity;
 use Polunich\WpJsonApi\Authentication\SecurityScheme;
+use Polunich\WpJsonApi\Codec\FilteredCall;
+use Polunich\WpJsonApi\Codec\PartVisibility;
 use Polunich\WpJsonApi\Declaration\QueryParameters;
 use Polunich\WpJsonApi\Declaration\WrittenTwice;
 use Polunich\WpJsonApi\Document\MemberName;
@@ -1040,6 +1042,8 @@ final class PublicApiRuleTest extends RuleTestCase
                 CollectionReading::class,
                 WrittenTwice::class,
                 QueryParameters::class,
+                FilteredCall::class,
+                PartVisibility::class,
             ],
             [
                 JsonApi::class,
@@ -1134,12 +1138,13 @@ final class PublicApiRuleTest extends RuleTestCase
     /**
      * the analysis cannot guard its own ignore list:
      * an entry still matches when its path widens or is dropped,
-     * a fixture moved to `excludePaths` is never analysed and so never reported unmatched,
-     * `reportUnmatchedIgnoredErrors: false` hides a fixture that stopped breaking,
+     * a file moved to `excludePaths` is never analysed
+     * and so never reported unmatched,
+     * `reportUnmatchedIgnoredErrors: false` hides a file that stopped breaking,
      * and an entry with `paths` is misreported by partial runs.
      * so the test pins the settings and, comments aside, the exact entries
      */
-    public function testThePhpStanConfigurationIgnoresWhatTheFixturesBreakByIdentifierAndPath(): void
+    public function testThePhpStanConfigurationIgnoresWhatBreaksOnPurposeByIdentifierAndPath(): void
     {
         $configuration = file_get_contents(dirname(__DIR__, 2) . '/phpstan.neon.dist');
         self::assertIsString($configuration);
@@ -1232,6 +1237,9 @@ final class PublicApiRuleTest extends RuleTestCase
                 '        -',
                 '            identifier: codeStyle.qualifiedGlobalName',
                 '            path: tests/Fixtures/Architecture/CodeStyle/global-names.php',
+                '        -',
+                '            identifier: arguments.count',
+                '            path: src/Codec/FilteredCall.php',
             ],
             array_values(array_filter(
                 explode("\n", $ignoreErrors[1]),

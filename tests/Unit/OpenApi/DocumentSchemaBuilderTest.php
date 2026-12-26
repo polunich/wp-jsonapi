@@ -24,10 +24,17 @@ namespace Polunich\WpJsonApi\Tests\Unit\OpenApi;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
+use Polunich\WpJsonApi\Codec\Codec;
+use Polunich\WpJsonApi\Codec\ConstCodec;
 use Polunich\WpJsonApi\Codec\DigitsCodec;
 use Polunich\WpJsonApi\Codec\IntegerCodec;
+use Polunich\WpJsonApi\Codec\Lifecycle;
 use Polunich\WpJsonApi\Codec\ObjectCodec;
+use Polunich\WpJsonApi\Codec\OneOfCodec;
+use Polunich\WpJsonApi\Codec\Schema\JsonType;
+use Polunich\WpJsonApi\Codec\Schema\Schema;
 use Polunich\WpJsonApi\Codec\StringCodec;
 use Polunich\WpJsonApi\Metadata\ApiMetadata;
 use Polunich\WpJsonApi\Metadata\AttributeMetadata;
@@ -52,6 +59,8 @@ use Polunich\WpJsonApi\OpenApi\DocumentSchemaBuilder;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Query\NamingPolicy;
 use Polunich\WpJsonApi\Query\Sort\Sort;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
+use Polunich\WpJsonApi\Tests\Fixtures\Metadata\DescribedCodec;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;
 use ReflectionClass;
 use stdClass;
@@ -1004,17 +1013,149 @@ final class DocumentSchemaBuilderTest extends TestCase
     }
 
     /**
-     * a read-only member of an attribute's object is described for responses alone, as a field is,
-     * and a write-only one for requests alone
+     * a member of the object of an attribute that is visible in `Read` alone
+     * is described for responses alone, as a field is,
+     * and a member not visible in `Read` for requests alone
      */
-    public function testAMemberOfAnAttributeIsDescribedInTheDirectionItTravels(): void
+    public function testAMemberOfAnAttributeIsDescribedInThePhasesThatAdmitIt(): void
     {
+        $schedule = new ObjectCodec(
+            ['version' => new StringCodec(), 'secret' => new StringCodec(), 'day' => new StringCodec()],
+            ['version', 'secret', 'day'],
+            visibility: ['version' => [Lifecycle::Read], 'secret' => [Lifecycle::Create, Lifecycle::Update]],
+        );
+        self::assertTheMembersOfTheScheduleTravelInTheirDirection($schedule);
+    }
+
+    /**
+     * the arguments of one direction leave a read-only member out of a request
+     * and a write-only one out of a response
+     */
+    #[IgnoreDeprecations]
+    public function testTheArgumentsOfOneDirectionLeaveAMemberOutOfTheOtherDirection(): void
+    {
+        $this->expectUserDeprecationMessage(
+            'Since polunich/wp-jsonapi 1.4.0: the arguments readOnly and writeOnly of ' . ObjectCodec::class
+            . ' are deprecated, and 2.0 removes them; declare visibility: [Lifecycle::Read] for a read-only member,'
+            . ' and every phase but Lifecycle::Read for a write-only one',
+        );
         $schedule = new ObjectCodec(
             ['version' => new StringCodec(), 'secret' => new StringCodec(), 'day' => new StringCodec()],
             ['version', 'secret', 'day'],
             readOnly: ['version'],
             writeOnly: ['secret'],
         );
+        self::assertTheMembersOfTheScheduleTravelInTheirDirection($schedule);
+    }
+
+    /**
+     * a codec that marks the members of its schema itself
+     * describes one schema for every phase,
+     * and the contract of 1.x leaves out of each direction
+     * the members that schema marks for the other
+     */
+    #[IgnoreDeprecations]
+    public function testAMemberACodecMarksIsLeftOutOfTheOtherDirection(): void
+    {
+        $this->expectUserDeprecationMessage(
+            'Since polunich/wp-jsonapi 1.4.0: a codec marks a member of its schema readOnly or writeOnly, which'
+            . ' leaves the member out of the contract of a request or of a response, and 2.0 keeps it; declare the'
+            . ' visibility of the member on its ObjectCodec instead',
+        );
+        $schedule = new DescribedCodec(new Schema(
+            type: JsonType::Object,
+            properties: [
+                'version' => new Schema(type: JsonType::String, readOnly: true),
+                'secret' => new Schema(type: JsonType::String, writeOnly: true),
+                'day' => new Schema(type: JsonType::String),
+            ],
+            required: ['version', 'secret', 'day'],
+            additionalProperties: false,
+        ));
+        self::assertTheMembersOfTheScheduleTravelInTheirDirection($schedule);
+    }
+
+    /**
+     * a create leaves out the variants of an attribute that no create writes,
+     * and an update keeps those it writes and, since it writes the value anew,
+     * those a create writes
+     */
+    public function testAVariantOfAnAttributeIsDescribedInThePhasesThatAdmitIt(): void
+    {
+        $status = new OneOfCodec(
+            'kind',
+            [
+                'active' => new ObjectCodec(['kind' => new ConstCodec('active')], ['kind']),
+                'adopted' => new ObjectCodec(['kind' => new ConstCodec('adopted')], ['kind']),
+                'reserved' => new ObjectCodec(['kind' => new ConstCodec('reserved')], ['kind']),
+                'retired' => new ObjectCodec(['kind' => new ConstCodec('retired')], ['kind']),
+            ],
+            static function (array $value): string {
+                return is_string($value['kind'] ?? null) ? $value['kind'] : '';
+            },
+            [
+                'adopted' => [Lifecycle::Read],
+                'reserved' => [Lifecycle::Create, Lifecycle::Read],
+                'retired' => [Lifecycle::Read, Lifecycle::Update],
+            ],
+        );
+        $api = self::api([Samples::resource(
+            'pets',
+            [Samples::attribute('status', $status, writeRule: new WriteRule(true, true, false))],
+            [],
+            [Capability::ResourceCreator, Capability::ResourceUpdater],
+        )]);
+        $schemas = (new DocumentSchemaBuilder($api))->schemas();
+        $attribute = ['properties', 'attributes', 'properties', 'status'];
+        $written = ['properties', 'data', ...$attribute];
+        $read = self::at(self::schema($schemas, 'pets.resource'), ...$attribute);
+        $kinds = static function (mixed $schema): array {
+            $variants = self::at($schema, 'oneOf');
+            self::assertIsArray($variants);
+
+            return array_map(static function (mixed $variant): mixed {
+                return self::at($variant, 'properties', 'kind', 'const');
+            }, $variants);
+        };
+
+        self::assertSame(['active', 'adopted', 'reserved', 'retired'], $kinds($read));
+        self::assertSame(['active', 'reserved'], $kinds(self::at(self::schema($schemas, 'pets.create'), ...$written)));
+        self::assertSame(
+            ['active', 'reserved', 'retired'],
+            $kinds(self::at(self::schema($schemas, 'pets.update'), ...$written)),
+        );
+        self::assertTrue(self::at($read, 'oneOf', 1, 'readOnly'));
+    }
+
+    /**
+     * an update writes the value of an attribute anew,
+     * so the members a create writes are written there too
+     */
+    public function testAnUpdateDescribesTheMembersOfAnAttributeThatACreateWrites(): void
+    {
+        $schedule = new ObjectCodec(
+            ['name' => new StringCodec(), 'day' => new StringCodec()],
+            visibility: ['name' => [Lifecycle::Create, Lifecycle::Read]],
+        );
+        $api = self::api([Samples::resource(
+            'pets',
+            [Samples::attribute('schedule', $schedule, writeRule: new WriteRule(true, true, false))],
+            [],
+            [Capability::ResourceCreator, Capability::ResourceUpdater],
+        )]);
+
+        $update = self::schema((new DocumentSchemaBuilder($api))->schemas(), 'pets.update');
+        $members = ['properties', 'data', 'properties', 'attributes', 'properties', 'schedule', 'properties'];
+
+        self::assertSame(['name', 'day'], self::members($update, ...$members));
+    }
+
+    /**
+     * @param Codec<mixed> $schedule a codec of `version`, read alone,
+     *                              `secret`, written alone, and `day`
+     */
+    private static function assertTheMembersOfTheScheduleTravelInTheirDirection(Codec $schedule): void
+    {
         $api = self::api([Samples::resource(
             'pets',
             [Samples::attribute('schedule', $schedule, writeRule: new WriteRule(true, true, false))],
@@ -1038,23 +1179,31 @@ final class DocumentSchemaBuilderTest extends TestCase
         }
     }
 
-    public function testTheMetaOfAnEndpointIsDescribedInTheDirectionItTravels(): void
+    public function testTheMetaOfAnEndpointIsDescribedInThePhaseItTravels(): void
     {
         $codec = new ObjectCodec(
             ['version' => new StringCodec(), 'secret' => new StringCodec()],
-            readOnly: ['version'],
-            writeOnly: ['secret'],
+            visibility: ['version' => [Lifecycle::Read], 'secret' => [Lifecycle::Create]],
         );
         $builder = new DocumentSchemaBuilder(self::petstore());
         $response = new ResponseMetadata(ResponseShapeKind::Meta, null, null, null, null, $codec);
 
-        $written = $builder->endpointDocument(Samples::endpoint(responses: [200 => $response]), $response);
-        $read = $builder->endpointBody(new BodyMetadata(BodyShapeKind::Meta, null, null, $codec));
+        $responded = $builder->endpointDocument(Samples::endpoint(responses: [200 => $response]), $response);
+        $posted = $builder->endpointBody(new BodyMetadata(BodyShapeKind::Meta, null, null, $codec), 'POST');
+        $patched = $builder->endpointBody(new BodyMetadata(BodyShapeKind::Meta, null, null, $codec), 'PATCH');
 
-        self::assertEquals($codec->schema()->forResponse()->toObject(), self::at($written, 'properties', 'meta'));
-        self::assertEquals($codec->schema()->forRequest()->toObject(), self::at($read, 'properties', 'meta'));
-        self::assertSame(['version'], self::members($written, 'properties', 'meta', 'properties'));
-        self::assertSame(['secret'], self::members($read, 'properties', 'meta', 'properties'));
+        self::assertSame(
+            '{"type":"object","properties":{"version":{"type":"string","readOnly":true}},"additionalProperties":false}',
+            json_encode(self::at($responded, 'properties', 'meta')),
+        );
+        self::assertSame(
+            '{"type":"object","properties":{"secret":{"type":"string","writeOnly":true}},"additionalProperties":false}',
+            json_encode(self::at($posted, 'properties', 'meta')),
+        );
+        self::assertSame(
+            '{"type":"object","additionalProperties":false}',
+            json_encode(self::at($patched, 'properties', 'meta')),
+        );
     }
 
     public function testTheMetaOfAnEndpointIsADocumentOfTopLevelMetaAlone(): void
@@ -1069,7 +1218,7 @@ final class DocumentSchemaBuilderTest extends TestCase
 
         self::assertSame(['jsonapi', 'meta'], self::members($meta, 'properties'));
         self::assertSame(['jsonapi', 'meta'], self::at($meta, 'required'));
-        self::assertEquals($codec->schema()->toObject(), self::at($meta, 'properties', 'meta'));
+        self::assertEquals($codec->schema(Phases::ofRead())->toObject(), self::at($meta, 'properties', 'meta'));
     }
 
     public function testAMonitorIsTheDocumentOfItsTypeAndNoContentIsNone(): void
@@ -1092,11 +1241,11 @@ final class DocumentSchemaBuilderTest extends TestCase
 
         self::assertEquals(
             DocumentSchemaBuilder::reference(DocumentSchemaBuilder::createRequestName('pets')),
-            $builder->endpointBody(new BodyMetadata(BodyShapeKind::Resource, 'pets', null, null)),
+            $builder->endpointBody(new BodyMetadata(BodyShapeKind::Resource, 'pets', null, null), 'POST'),
         );
         self::assertEquals(
             DocumentSchemaBuilder::reference(DocumentSchemaBuilder::updateRequestName('pets')),
-            $builder->endpointBody(new BodyMetadata(BodyShapeKind::Record, 'pets', 'id', null)),
+            $builder->endpointBody(new BodyMetadata(BodyShapeKind::Record, 'pets', 'id', null), 'PATCH'),
         );
     }
 
@@ -1105,8 +1254,8 @@ final class DocumentSchemaBuilderTest extends TestCase
         $builder = new DocumentSchemaBuilder(self::petstore());
         $identifier = DocumentSchemaBuilder::reference('customers.identifier');
 
-        $one = $builder->endpointBody(new BodyMetadata(BodyShapeKind::ToOne, 'customers', null, null));
-        $many = $builder->endpointBody(new BodyMetadata(BodyShapeKind::ToMany, 'customers', null, null));
+        $one = $builder->endpointBody(new BodyMetadata(BodyShapeKind::ToOne, 'customers', null, null), 'PATCH');
+        $many = $builder->endpointBody(new BodyMetadata(BodyShapeKind::ToMany, 'customers', null, null), 'POST');
 
         self::assertSame(['data', 'meta', 'jsonapi', 'links', 'included'], self::members($one, 'properties'));
         self::assertSame(['data'], self::at($one, 'required'));
@@ -1121,16 +1270,14 @@ final class DocumentSchemaBuilderTest extends TestCase
     {
         $codec = new StringCodec();
 
-        $meta = (new DocumentSchemaBuilder(self::petstore()))->endpointBody(new BodyMetadata(
-            BodyShapeKind::Meta,
-            null,
-            null,
-            $codec,
-        ));
+        $meta = (new DocumentSchemaBuilder(self::petstore()))->endpointBody(
+            new BodyMetadata(BodyShapeKind::Meta, null, null, $codec),
+            'POST',
+        );
 
         self::assertSame(['meta', 'jsonapi', 'links'], self::members($meta, 'properties'));
         self::assertSame(['meta'], self::at($meta, 'required'));
-        self::assertEquals($codec->schema()->toObject(), self::at($meta, 'properties', 'meta'));
+        self::assertEquals($codec->schema(Phases::ofCreate())->toObject(), self::at($meta, 'properties', 'meta'));
     }
 
     /**

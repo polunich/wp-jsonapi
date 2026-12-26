@@ -28,12 +28,14 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\BooleanCodec;
 use Polunich\WpJsonApi\Codec\DecodeException;
+use Polunich\WpJsonApi\Codec\FilteredCall;
 use Polunich\WpJsonApi\Codec\IntegerCodec;
 use Polunich\WpJsonApi\Codec\ListCodec;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\StringCodec;
 use Polunich\WpJsonApi\Metadata\OperatorMetadata;
 use Polunich\WpJsonApi\Query\Filter\Operators;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 use ReflectionClass;
 
 /**
@@ -152,7 +154,7 @@ final class OperatorMetadataTest extends TestCase
         $codec = OperatorMetadata::builtIn($name)->valueCodec(new StringCodec(pattern: '^[A-Z]{3}$'));
 
         self::assertInstanceOf(StringCodec::class, $codec);
-        self::assertSame('ky', $codec->decode('ky', Pointer::root()));
+        self::assertSame('ky', $codec->decode('ky', Pointer::root(), Phases::ofQuery()));
     }
 
     /**
@@ -182,9 +184,12 @@ final class OperatorMetadataTest extends TestCase
         $codec = OperatorMetadata::builtIn($name)->valueCodec(new IntegerCodec());
 
         self::assertInstanceOf(ListCodec::class, $codec);
-        self::assertSame([], $codec->decode([], Pointer::root()));
-        self::assertSame([1, 2, 3], $codec->decode([1, 2, 3], Pointer::root()));
-        self::assertEquals((new ListCodec(new IntegerCodec()))->schema(), $codec->schema());
+        self::assertSame([], $codec->decode([], Pointer::root(), Phases::ofQuery()));
+        self::assertSame([1, 2, 3], $codec->decode([1, 2, 3], Pointer::root(), Phases::ofQuery()));
+        self::assertEquals(
+            (new ListCodec(new IntegerCodec()))->schema(Phases::ofQuery()),
+            $codec->schema(Phases::ofQuery()),
+        );
     }
 
     /**
@@ -215,13 +220,16 @@ final class OperatorMetadataTest extends TestCase
     {
         $codec = OperatorMetadata::builtIn('@between')->valueCodec(new IntegerCodec());
 
-        self::assertSame([1, 2], $codec->decode([1, 2], Pointer::root()));
-        self::assertSame([2, 1], $codec->decode([2, 1], Pointer::root()));
-        self::assertEquals((new ListCodec(new IntegerCodec(), 2, 2))->schema(), $codec->schema());
+        self::assertSame([1, 2], FilteredCall::decode($codec, [1, 2], Pointer::root(), Phases::ofQuery()));
+        self::assertSame([2, 1], FilteredCall::decode($codec, [2, 1], Pointer::root(), Phases::ofQuery()));
+        self::assertEquals(
+            (new ListCodec(new IntegerCodec(), 2, 2))->schema(Phases::ofQuery()),
+            FilteredCall::schema($codec, Phases::ofQuery()),
+        );
 
         foreach ([[1], [1, 2, 3], ['a', 'b']] as $value) {
             try {
-                $codec->decode($value, Pointer::root());
+                FilteredCall::decode($codec, $value, Pointer::root(), Phases::ofQuery());
                 self::fail(sprintf('the pair codec decoded %s', json_encode($value)));
             } catch (DecodeException) {
                 self::addToAssertionCount(1);

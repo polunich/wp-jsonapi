@@ -22,13 +22,16 @@ declare(strict_types=1);
 
 namespace Polunich\WpJsonApi\Tests\Unit\Parsing;
 
+use Closure;
 use DateTimeImmutable;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Polunich\WpJsonApi\Codec\Codec;
 use Polunich\WpJsonApi\Codec\DateTimeCodec;
 use Polunich\WpJsonApi\Codec\IntegerCodec;
+use Polunich\WpJsonApi\Codec\Lifecycle;
 use Polunich\WpJsonApi\Codec\ObjectCodec;
 use Polunich\WpJsonApi\Codec\StringCodec;
 use Polunich\WpJsonApi\Declaration\BodyShape;
@@ -531,6 +534,114 @@ final class EndpointParserTest extends TestCase
         self::assertSame('/amount', $refused->descriptions()[0]->pointer);
     }
 
+    /**
+     * a POST is read as a create and a PATCH as an update,
+     * so each refuses a member its phase does not admit;
+     * `amount` is visible in a create and in `Read`,
+     * and `receipt` in `Read` alone
+     *
+     * @param Closure(Codec<mixed>): BodyShape $shape
+     */
+    #[DataProvider('valuesOfAnotherPhase')]
+    public function testTheValueOfABodyIsReadInThePhaseOfTheMethodOfTheEndpoint(
+        string $method,
+        Closure $shape,
+        string $contentType,
+        string $body,
+        string $code,
+        string $pointer,
+    ): void {
+        $codec = new ObjectCodec(
+            ['amount' => new IntegerCodec(), 'receipt' => new StringCodec()],
+            visibility: ['amount' => [Lifecycle::Create, Lifecycle::Read], 'receipt' => [Lifecycle::Read]],
+        );
+        $endpoint = EndpointSamples::endpoint(
+            $method,
+            '/payments',
+            static function (Endpoint $endpoint) use ($shape, $codec): void {
+                $endpoint->body($shape($codec))->responds(ResponseShape::noContent());
+            },
+        );
+
+        $refusal = self::refusal(static function () use ($endpoint, $method, $body, $contentType): void {
+            self::parser()->body($endpoint, self::request($method, [], [], $body, $contentType), []);
+        });
+
+        self::assertSame(422, $refusal->status());
+        self::assertSame([[$code, null]], self::problems($refusal));
+        self::assertSame($pointer, $refusal->descriptions()[0]->pointer);
+    }
+
+    /**
+     * @return iterable<string, array{
+     *     string,
+     *     Closure(Codec<mixed>): BodyShape,
+     *     string,
+     *     string,
+     *     string,
+     *     string,
+     * }>
+     */
+    public static function valuesOfAnotherPhase(): iterable
+    {
+        $json = static function (Codec $codec): BodyShape {
+            return BodyShape::json('application/json', $codec);
+        };
+        $meta = static function (Codec $codec): BodyShape {
+            return BodyShape::meta($codec);
+        };
+
+        yield 'a JSON body of a POST' => [
+            'POST',
+            $json,
+            'application/json',
+            '{"amount": 12, "receipt": "r-1"}',
+            'read_only_member',
+            '/receipt',
+        ];
+        yield 'a JSON body of a PATCH' => [
+            'PATCH',
+            $json,
+            'application/json',
+            '{"amount": 12}',
+            'member_not_allowed',
+            '/amount',
+        ];
+        yield 'the meta of a POST' => [
+            'POST',
+            $meta,
+            self::JSON_API,
+            '{"meta": {"amount": 12, "receipt": "r-1"}}',
+            'read_only_member',
+            '/meta/receipt',
+        ];
+        yield 'the meta of a PATCH' => [
+            'PATCH',
+            $meta,
+            self::JSON_API,
+            '{"meta": {"amount": 12}}',
+            'member_not_allowed',
+            '/meta/amount',
+        ];
+    }
+
+    public function testAQueryParameterOfAGetIsReadAsAQuery(): void
+    {
+        $endpoint = EndpointSamples::endpoint('GET', '/orders/report', static function (Endpoint $endpoint): void {
+            $endpoint->queryParameter('priceRange', new ObjectCodec(
+                ['min' => new IntegerCodec(), 'max' => new IntegerCodec()],
+                visibility: ['max' => [Lifecycle::Create, Lifecycle::Read]],
+            ))->responds(ResponseShape::collection('orders'));
+        });
+
+        $refusal = self::refusal(static function () use ($endpoint): void {
+            self::query($endpoint, self::request('GET', [], ['priceRange' => ['min' => '1', 'max' => '5']]));
+        });
+
+        self::assertSame(400, $refusal->status());
+        self::assertSame([['member_not_allowed', 'priceRange[max]']], self::problems($refusal));
+    }
+
     public function testTheBytesOfAnotherMediaTypeAreReadAsTheyCame(): void
     {
         $endpoint = EndpointSamples::endpoint('POST', '/pets/{id}/photo', static function (Endpoint $endpoint): void {
@@ -609,6 +720,29 @@ final class EndpointParserTest extends TestCase
         self::assertSame(5, $read->value->fields->get('rating'));
         self::assertSame($photo, $read->value->file('photo'));
         self::assertFalse($read->value->hasFile('thumbnail'));
+    }
+
+    /**
+     * the form is read in a create, whose schema holds `top`
+     * and so turns its text into an integer
+     */
+    public function testTheTextOfAFormFieldIsTypedByTheSchemaOfThePhaseOfTheMethod(): void
+    {
+        $endpoint = EndpointSamples::endpoint('POST', '/pets/{id}/photos', static function (Endpoint $endpoint): void {
+            $endpoint->bind('id', 'pets')
+                ->body(BodyShape::form('multipart/form-data')->field('crop', new ObjectCodec(
+                    ['left' => new IntegerCodec(), 'top' => new IntegerCodec()],
+                    visibility: ['top' => [Lifecycle::Create]],
+                ), required: true))
+                ->responds(ResponseShape::noContent());
+        });
+
+        $read = self::parser()->body($endpoint, self::formRequest(['crop' => ['left' => '4', 'top' => '8']], []), [
+            'id' => '1',
+        ]);
+
+        self::assertInstanceOf(FormBody::class, $read->value);
+        self::assertSame(['left' => 4, 'top' => 8], $read->value->fields->get('crop'));
     }
 
     public function testAnOptionalFieldOrFileTheFormLacksIsAbsent(): void

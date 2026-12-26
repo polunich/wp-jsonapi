@@ -30,6 +30,7 @@ use OutOfBoundsException;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Access\AllowAny;
@@ -75,6 +76,8 @@ use Polunich\WpJsonApi\Routing\PathParameter;
 use Polunich\WpJsonApi\Server\Server;
 use Polunich\WpJsonApi\Tests\Fixtures\Api\PetsApi;
 use Polunich\WpJsonApi\Tests\Fixtures\Api\RecordingLogger;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\FilterDeprecations;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\UnfilteredDecodeCodec;
 use Polunich\WpJsonApi\Tests\Fixtures\Store\PetStore;
 use Polunich\WpJsonApi\Tests\Fixtures\Store\StoredPet;
 use Polunich\WpJsonApi\Tests\Fixtures\WordPress\CoreFiles;
@@ -673,6 +676,20 @@ final class ApiBuilderTest extends TestCase
         self::assertSame(ParameterHandling::Refuse, $metadata->parameterHandlings->all()['_locale'] ?? null);
         self::assertSame(ParameterHandling::Carry, $metadata->parameterHandlings->all()['lang'] ?? null);
         self::assertSame(self::builder()->build()->openApiJson(), $api->openApiJson());
+    }
+
+    /**
+     * the class stays declared for the rest of the process,
+     * so every API built after it would report it
+     */
+    #[IgnoreDeprecations]
+    #[RunInSeparateProcess]
+    public function testTheBuildReportsACodecClassWrittenWithoutTheVisibilityFilter(): void
+    {
+        class_exists(UnfilteredDecodeCodec::class);
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofClass(UnfilteredDecodeCodec::class));
+
+        self::builder()->build();
     }
 
     public function testTheFilterChangesTheHandlingsOfTheBuilderAsARequestIsRead(): void

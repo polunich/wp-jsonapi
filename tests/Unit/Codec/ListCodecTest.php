@@ -25,15 +25,21 @@ namespace Polunich\WpJsonApi\Tests\Unit\Codec;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\Codec;
 use Polunich\WpJsonApi\Codec\DecodeException;
+use Polunich\WpJsonApi\Codec\FilteredCall;
 use Polunich\WpJsonApi\Codec\IntegerCodec;
+use Polunich\WpJsonApi\Codec\Lifecycle;
 use Polunich\WpJsonApi\Codec\ListCodec;
 use Polunich\WpJsonApi\Codec\ObjectCodec;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\StringCodec;
 use Polunich\WpJsonApi\Codec\Violation;
+use Polunich\WpJsonApi\Codec\VisibilityFilter;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\FilterDeprecations;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 use stdClass;
 
 /**
@@ -44,14 +50,21 @@ final class ListCodecTest extends TestCase
 {
     public function testEveryItemIsDecodedWithTheCodecOfTheItems(): void
     {
-        $decoded = (new ListCodec(new IntegerCodec()))->decode(self::wire('[1,2,3]'), Pointer::root());
+        $decoded = (new ListCodec(new IntegerCodec()))->decode(
+            self::wire('[1,2,3]'),
+            Pointer::root(),
+            Phases::ofCreate(),
+        );
 
         self::assertSame([1, 2, 3], $decoded);
     }
 
     public function testAnEmptyArrayIsDecodedAsAnEmptyList(): void
     {
-        self::assertSame([], (new ListCodec(new IntegerCodec()))->decode(self::wire('[]'), Pointer::root()));
+        self::assertSame(
+            [],
+            (new ListCodec(new IntegerCodec()))->decode(self::wire('[]'), Pointer::root(), Phases::ofCreate()),
+        );
     }
 
     #[DataProvider('valuesThatAreNoJsonArray')]
@@ -81,7 +94,7 @@ final class ListCodecTest extends TestCase
             new ObjectCodec(['type' => new StringCodec(), 'id' => new StringCodec()], ['type', 'id']),
         );
 
-        self::assertSame([], $linkage->decode(self::wire('[]'), Pointer::root()));
+        self::assertSame([], $linkage->decode(self::wire('[]'), Pointer::root(), Phases::ofCreate()));
 
         $violation = self::violations($linkage, self::wire('{}'))[0];
 
@@ -109,7 +122,7 @@ final class ListCodecTest extends TestCase
     {
         $codec = new ListCodec(new IntegerCodec(), minItems: 1, maxItems: 1);
 
-        self::assertSame([1], $codec->decode(self::wire('[1]'), Pointer::root()));
+        self::assertSame([1], $codec->decode(self::wire('[1]'), Pointer::root(), Phases::ofCreate()));
     }
 
     public function testEveryInvalidItemRaisesItsOwnViolationAtItsIndex(): void
@@ -157,7 +170,7 @@ final class ListCodecTest extends TestCase
 
         self::assertSame(
             '{"type":"array","items":{"type":"integer","minimum":0,"maximum":9},"minItems":1,"maxItems":10}',
-            json_encode($codec->schema()->toObject()),
+            json_encode($codec->schema(Phases::ofCreate())->toObject()),
         );
     }
 
@@ -204,24 +217,78 @@ final class ListCodecTest extends TestCase
         yield 'too many items' => [[1, 2, 3], 'too_many_items'];
     }
 
+    /**
+     * an item is no member of an object,
+     * so it is decoded in the phases of the list
+     */
+    public function testTheItemsAreDecodedInThePhasesOfTheList(): void
+    {
+        $violations = self::violations(self::schedules(), self::wire('[{"name":"Rex"}]'), Phases::ofUpdate());
+
+        self::assertCount(1, $violations);
+        self::assertSame('member_not_allowed', $violations[0]->code);
+        self::assertSame('/0/name', $violations[0]->pointer->toString());
+    }
+
+    public function testTheItemsAreDescribedInThePhasesOfTheList(): void
+    {
+        self::assertSame(
+            '{"type":"array","items":{"type":"object","properties":{"day":{"type":"string"}},'
+            . '"additionalProperties":false}}',
+            json_encode(self::schedules()->schema(Phases::ofUpdate())->toObject()),
+        );
+    }
+
+    /**
+     * a list of objects whose `name` is visible in a create and in `Read`
+     *
+     * @return ListCodec<array<int|string, mixed>>
+     */
+    private static function schedules(): ListCodec
+    {
+        return new ListCodec(new ObjectCodec(
+            ['name' => new StringCodec(), 'day' => new StringCodec()],
+            visibility: ['name' => [Lifecycle::Create, Lifecycle::Read]],
+        ));
+    }
+
     private static function wire(string $json): mixed
     {
         return json_decode($json, false, flags: JSON_THROW_ON_ERROR);
     }
 
     /**
+     * decodes in a create where no filter is given,
+     * for the cases the phase does not decide
+     *
      * @param Codec<mixed> $codec
      *
      * @return non-empty-list<Violation>
      */
-    private static function violations(Codec $codec, mixed $input): array
+    private static function violations(Codec $codec, mixed $input, ?VisibilityFilter $visibilityFilter = null): array
     {
         try {
-            $codec->decode($input, Pointer::root());
+            FilteredCall::decode($codec, $input, Pointer::root(), $visibilityFilter ?? Phases::ofCreate());
         } catch (DecodeException $exception) {
             return $exception->violations();
         }
 
         self::fail('the codec accepted the value');
+    }
+
+    #[IgnoreDeprecations]
+    public function testDecodeWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(ListCodec::class, 'decode'));
+
+        (new ListCodec(new IntegerCodec()))->decode([1], Pointer::root());
+    }
+
+    #[IgnoreDeprecations]
+    public function testSchemaWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(ListCodec::class, 'schema'));
+
+        (new ListCodec(new IntegerCodec()))->schema();
     }
 }

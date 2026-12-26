@@ -41,6 +41,7 @@ use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\Schema\JsonType;
 use Polunich\WpJsonApi\Codec\Schema\Schema;
 use Polunich\WpJsonApi\Codec\StringCodec;
+use Polunich\WpJsonApi\Codec\VisibilityFilter;
 use Polunich\WpJsonApi\Declaration\Endpoint;
 use Polunich\WpJsonApi\Declaration\ResponseShape;
 use Polunich\WpJsonApi\Endpoint\Handler;
@@ -504,7 +505,7 @@ final class EndpointExecutorTest extends TestCase
     {
         $codec = new class implements Codec {
             #[Override]
-            public function decode(mixed $input, Pointer $pointer): mixed
+            public function decode(mixed $input, Pointer $pointer, ?VisibilityFilter $visibilityFilter = null): mixed
             {
                 return $input;
             }
@@ -516,7 +517,7 @@ final class EndpointExecutorTest extends TestCase
             }
 
             #[Override]
-            public function schema(): Schema
+            public function schema(?VisibilityFilter $visibilityFilter = null): Schema
             {
                 return new Schema(type: JsonType::Object);
             }

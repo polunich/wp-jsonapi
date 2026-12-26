@@ -67,8 +67,10 @@ final readonly class StringCodec implements Codec
     }
 
     #[Override]
-    public function decode(mixed $input, Pointer $pointer): string
+    public function decode(mixed $input, Pointer $pointer, ?VisibilityFilter $visibilityFilter = null): string
     {
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'decode');
+
         if (!is_string($input)) {
             throw new DecodeException([
                 ViolationCode::InvalidType->at($pointer, JsonType::String->value),
@@ -105,15 +107,17 @@ final readonly class StringCodec implements Codec
         }
 
         try {
-            return $this->decode($value, Pointer::root());
+            return $this->decode($value, Pointer::root(), VisibilityFilter::anyOf(Lifecycle::Read));
         } catch (DecodeException $refusal) {
             throw DecodeException::encodeRefusal($refusal->violations(), $refusal);
         }
     }
 
     #[Override]
-    public function schema(): Schema
+    public function schema(?VisibilityFilter $visibilityFilter = null): Schema
     {
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'schema');
+
         return new Schema(
             type: JsonType::String,
             minLength: $this->minLength,

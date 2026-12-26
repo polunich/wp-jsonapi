@@ -42,6 +42,7 @@ use Polunich\WpJsonApi\Metadata\OperationRoute;
 use Polunich\WpJsonApi\Metadata\RelationshipMetadata;
 use Polunich\WpJsonApi\Metadata\ResourceMetadata;
 use Polunich\WpJsonApi\Metadata\Route;
+use Polunich\WpJsonApi\Metadata\Visibility;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Query\QueryText;
 use Polunich\WpJsonApi\Routing\PathParameter;
@@ -534,6 +535,7 @@ final readonly class PathBuilder
                     $endpoint->name,
                     $mediaType->toHeaderValue(),
                 )),
+                $endpoint->method,
             );
         }
 
@@ -566,22 +568,25 @@ final readonly class PathBuilder
      * bytes get an empty media type object:
      * "Content transferred in binary (octet-stream) MAY omit schema" (OAS 3.1.2, 4.8.14.3)
      *
+     * @param string $method the method of the endpoint,
+     *                       whose phase the body is described for
+     *
      * @throws LogicException when a JSON body carries no codec, which `MediaBodyMetadata` rules out
      */
-    private function bodyMediaType(BodyMetadata|MediaBodyMetadata $body): stdClass
+    private function bodyMediaType(BodyMetadata|MediaBodyMetadata $body, string $method): stdClass
     {
         if ($body instanceof BodyMetadata) {
-            return (object) ['schema' => $this->documents->endpointBody($body)];
+            return (object) ['schema' => $this->documents->endpointBody($body, $method)];
         }
 
         return match ($body->kind) {
             MediaBodyShapeKind::Json => (object) [
-                'schema' => ($body->codec ?? throw new LogicException('a JSON body carries its codec'))
-                    ->schema()
-                    ->forRequest()
-                    ->toObject(),
+                'schema' => Visibility::schemaOfMethod(
+                    $body->codec ?? throw new LogicException('a JSON body carries its codec'),
+                    $method,
+                )->toObject(),
             ],
-            MediaBodyShapeKind::Form => self::formMediaType($body),
+            MediaBodyShapeKind::Form => self::formMediaType($body, $method),
             MediaBodyShapeKind::Bytes => new stdClass(),
         };
     }
@@ -592,14 +597,14 @@ final readonly class PathBuilder
      * which a multipart body sends as `application/octet-stream` (OAS 3.1.2).
      * `additionalProperties: false`: the server refuses a field or a file the form does not declare
      */
-    private static function formMediaType(MediaBodyMetadata $body): stdClass
+    private static function formMediaType(MediaBodyMetadata $body, string $method): stdClass
     {
         $properties = [];
         $required = [];
         $encoding = [];
 
         foreach ($body->fields as $field) {
-            $schema = $field->codec->schema()->forRequest();
+            $schema = Visibility::schemaOfMethod($field->codec, $method);
             $properties[$field->name] = $schema->toObject();
 
             if ($field->required) {
@@ -660,7 +665,7 @@ final readonly class PathBuilder
             $mediaType = $representation->mediaType;
             $content[$mediaType->toHeaderValue()] = match (true) {
                 $representation->codec !== null => (object) [
-                    'schema' => $representation->codec->schema()->forResponse()->toObject(),
+                    'schema' => Visibility::schemaOfResponse($representation->codec)->toObject(),
                 ],
                 $mediaType->type === 'text' => (object) ['schema' => (object) ['type' => 'string']],
                 default => new stdClass(),
@@ -911,7 +916,7 @@ final readonly class PathBuilder
                 'in' => 'path',
                 'required' => true,
                 'description' => sprintf('the id of the resource of type "%s"', $route->type),
-                'schema' => $parameter->codec->schema()->toObject(),
+                'schema' => Visibility::schemaOfEveryPhase($parameter->codec)->toObject(),
             ];
         }, $route->template->parameters());
 
@@ -939,7 +944,7 @@ final readonly class PathBuilder
                 'description' => $type === null
                     ? sprintf('the parameter "%s" of the path of the endpoint "%s"', $parameter->name, $endpoint->name)
                     : sprintf('the id of the resource of type "%s" the endpoint loads; a missing one gets 404', $type),
-                'schema' => $parameter->codec->schema()->toObject(),
+                'schema' => Visibility::schemaOfMethod($parameter->codec, $endpoint->method)->toObject(),
             ];
         }, $endpoint->template->parameters());
     }

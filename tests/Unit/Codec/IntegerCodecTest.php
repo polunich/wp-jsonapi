@@ -25,11 +25,14 @@ namespace Polunich\WpJsonApi\Tests\Unit\Codec;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\IntegerCodec;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\Schema\JsonType;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\FilterDeprecations;
 use Polunich\WpJsonApi\Tests\Fixtures\Codec\FirstViolation;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 
 /**
  * @internal
@@ -39,13 +42,13 @@ final class IntegerCodecTest extends TestCase
 {
     public function testAnIntegerIsReturnedAsItIs(): void
     {
-        self::assertSame(42, (new IntegerCodec())->decode(42, Pointer::root()));
+        self::assertSame(42, (new IntegerCodec())->decode(42, Pointer::root(), Phases::ofCreate()));
     }
 
     #[DataProvider('floatsThatNameAnInteger')]
     public function testAFloatWithAZeroFractionalPartIsDecodedAsThatInteger(float $input, int $expected): void
     {
-        self::assertSame($expected, (new IntegerCodec())->decode($input, Pointer::root()));
+        self::assertSame($expected, (new IntegerCodec())->decode($input, Pointer::root(), Phases::ofCreate()));
     }
 
     /**
@@ -65,7 +68,10 @@ final class IntegerCodecTest extends TestCase
         $largest = 9.2233720368547748E+18;
 
         self::assertSame('9223372036854774784', sprintf('%.0F', $largest));
-        self::assertSame(9223372036854774784, (new IntegerCodec())->decode($largest, Pointer::root()));
+        self::assertSame(
+            9223372036854774784,
+            (new IntegerCodec())->decode($largest, Pointer::root(), Phases::ofCreate()),
+        );
     }
 
     #[DataProvider('valuesThatAreNoInteger')]
@@ -144,7 +150,7 @@ final class IntegerCodecTest extends TestCase
     {
         self::assertSame(
             ['type' => 'integer', 'minimum' => PHP_INT_MIN, 'maximum' => 9223372036854774784],
-            get_object_vars((new IntegerCodec())->schema()->toObject()),
+            get_object_vars((new IntegerCodec())->schema(Phases::ofCreate())->toObject()),
         );
     }
 
@@ -172,7 +178,7 @@ final class IntegerCodecTest extends TestCase
     {
         $codec = new IntegerCodec(minimum: 9223372036854774784, maximum: 9223372036854774784);
 
-        self::assertSame(9223372036854774784, $codec->decode(9223372036854774784, Pointer::root()));
+        self::assertSame(9223372036854774784, $codec->decode(9223372036854774784, Pointer::root(), Phases::ofCreate()));
     }
 
     public function testANumberBelowTheMinimumIsRefused(): void
@@ -195,7 +201,7 @@ final class IntegerCodecTest extends TestCase
     {
         $codec = new IntegerCodec(minimum: 10, maximum: 10);
 
-        self::assertSame(10, $codec->decode(10, Pointer::root()));
+        self::assertSame(10, $codec->decode(10, Pointer::root(), Phases::ofCreate()));
     }
 
     public function testAnEmptyRangeIsRefused(): void
@@ -208,7 +214,7 @@ final class IntegerCodecTest extends TestCase
 
     public function testTheSchemaCarriesEveryKeywordTheCodecEnforces(): void
     {
-        $schema = (new IntegerCodec(minimum: 0, maximum: 10))->schema();
+        $schema = (new IntegerCodec(minimum: 0, maximum: 10))->schema(Phases::ofCreate());
 
         self::assertSame(['type' => 'integer', 'minimum' => 0, 'maximum' => 10], get_object_vars($schema->toObject()));
     }
@@ -254,5 +260,21 @@ final class IntegerCodecTest extends TestCase
             PHP_INT_MAX,
             'value_too_large',
         ];
+    }
+
+    #[IgnoreDeprecations]
+    public function testDecodeWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(IntegerCodec::class, 'decode'));
+
+        (new IntegerCodec())->decode(42, Pointer::root());
+    }
+
+    #[IgnoreDeprecations]
+    public function testSchemaWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(IntegerCodec::class, 'schema'));
+
+        (new IntegerCodec())->schema();
     }
 }

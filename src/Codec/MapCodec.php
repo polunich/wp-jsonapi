@@ -47,14 +47,18 @@ final readonly class MapCodec implements Codec
      * @return array<int|string, T>
      */
     #[Override]
-    public function decode(mixed $input, Pointer $pointer): array
+    public function decode(mixed $input, Pointer $pointer, ?VisibilityFilter $visibilityFilter = null): array
     {
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'decode');
+        $filter = $visibilityFilter ?? FilteredCall::defaultDecodeFilter();
+
         if (!$input instanceof stdClass) {
             throw new DecodeException([
                 ViolationCode::InvalidType->at($pointer, JsonType::Object->value),
             ]);
         }
 
+        $nested = $filter->nested();
         $violations = [];
         $decoded = [];
 
@@ -62,7 +66,7 @@ final readonly class MapCodec implements Codec
             $name = (string) $key;
 
             try {
-                $decoded[$name] = $this->values->decode($member, $pointer->descend($name));
+                $decoded[$name] = FilteredCall::decode($this->values, $member, $pointer->descend($name), $nested);
             } catch (DecodeException $exception) {
                 foreach ($exception->violations() as $violation) {
                     $violations[] = $violation;
@@ -94,8 +98,14 @@ final readonly class MapCodec implements Codec
     }
 
     #[Override]
-    public function schema(): Schema
+    public function schema(?VisibilityFilter $visibilityFilter = null): Schema
     {
-        return new Schema(type: JsonType::Object, additionalProperties: $this->values->schema());
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'schema');
+        $filter = $visibilityFilter ?? FilteredCall::defaultSchemaFilter();
+
+        return new Schema(
+            type: JsonType::Object,
+            additionalProperties: FilteredCall::schema($this->values, $filter->nested()),
+        );
     }
 }

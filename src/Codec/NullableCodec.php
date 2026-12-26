@@ -41,9 +41,12 @@ final readonly class NullableCodec implements Codec
      * @return T|null
      */
     #[Override]
-    public function decode(mixed $input, Pointer $pointer): mixed
+    public function decode(mixed $input, Pointer $pointer, ?VisibilityFilter $visibilityFilter = null): mixed
     {
-        return $input === null ? null : $this->inner->decode($input, $pointer);
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'decode');
+        $filter = $visibilityFilter ?? FilteredCall::defaultDecodeFilter();
+
+        return $input === null ? null : FilteredCall::decode($this->inner, $input, $pointer, $filter);
     }
 
     #[Override]
@@ -53,8 +56,11 @@ final readonly class NullableCodec implements Codec
     }
 
     #[Override]
-    public function schema(): Schema
+    public function schema(?VisibilityFilter $visibilityFilter = null): Schema
     {
-        return $this->inner->schema()->orNull();
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'schema');
+        $filter = $visibilityFilter ?? FilteredCall::defaultSchemaFilter();
+
+        return FilteredCall::schema($this->inner, $filter)->orNull();
     }
 }

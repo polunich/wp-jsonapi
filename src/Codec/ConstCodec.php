@@ -47,8 +47,13 @@ final readonly class ConstCodec implements Codec
      * @return T
      */
     #[Override]
-    public function decode(mixed $input, Pointer $pointer): string|int|float|bool|null
-    {
+    public function decode(
+        mixed $input,
+        Pointer $pointer,
+        ?VisibilityFilter $visibilityFilter = null,
+    ): string|int|float|bool|null {
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'decode');
+
         if ($this->isConstant($input)) {
             return $this->value;
         }
@@ -74,8 +79,10 @@ final readonly class ConstCodec implements Codec
     }
 
     #[Override]
-    public function schema(): Schema
+    public function schema(?VisibilityFilter $visibilityFilter = null): Schema
     {
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'schema');
+
         if ($this->value === null) {
             return new Schema(type: JsonType::Null);
         }

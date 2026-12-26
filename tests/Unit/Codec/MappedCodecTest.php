@@ -25,9 +25,12 @@ namespace Polunich\WpJsonApi\Tests\Unit\Codec;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\Codec;
 use Polunich\WpJsonApi\Codec\DecodeException;
+use Polunich\WpJsonApi\Codec\FilteredCall;
+use Polunich\WpJsonApi\Codec\Lifecycle;
 use Polunich\WpJsonApi\Codec\ListCodec;
 use Polunich\WpJsonApi\Codec\MappedCodec;
 use Polunich\WpJsonApi\Codec\ObjectCodec;
@@ -35,6 +38,9 @@ use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\RejectedValueException;
 use Polunich\WpJsonApi\Codec\StringCodec;
 use Polunich\WpJsonApi\Codec\Violation;
+use Polunich\WpJsonApi\Codec\VisibilityFilter;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\FilterDeprecations;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 use Polunich\WpJsonApi\Tests\Fixtures\Codec\Slug;
 use stdClass;
 use TypeError;
@@ -47,13 +53,13 @@ final class MappedCodecTest extends TestCase
 {
     public function testTheDecodedValueIsHandedToToValue(): void
     {
-        self::assertSame('a-slug', self::codec()->decode('a-slug', Pointer::root())->text);
+        self::assertSame('a-slug', self::codec()->decode('a-slug', Pointer::root(), Phases::ofCreate())->text);
     }
 
     public function testAViolationOfTheInnerCodecIsNotTouched(): void
     {
         try {
-            self::codec()->decode(1, Pointer::root()->descend('slug'));
+            self::codec()->decode(1, Pointer::root()->descend('slug'), Phases::ofCreate());
         } catch (DecodeException $exception) {
             $violation = $exception->violations()[0];
 
@@ -71,7 +77,7 @@ final class MappedCodecTest extends TestCase
     public function testARejectedValueBecomesAViolationAtThePointer(): void
     {
         try {
-            self::codec()->decode('taken', Pointer::root()->descend('slug'));
+            self::codec()->decode('taken', Pointer::root()->descend('slug'), Phases::ofCreate());
         } catch (DecodeException $exception) {
             $violation = $exception->violations()[0];
 
@@ -119,7 +125,10 @@ final class MappedCodecTest extends TestCase
             },
         );
 
-        self::assertSame(json_encode($inner->schema()->toObject()), json_encode($codec->schema()->toObject()));
+        self::assertSame(
+            json_encode($inner->schema(Phases::ofCreate())->toObject()),
+            json_encode($codec->schema(Phases::ofCreate())->toObject()),
+        );
     }
 
     /**
@@ -221,16 +230,82 @@ final class MappedCodecTest extends TestCase
     }
 
     /**
+     * the value is no member of an object,
+     * so the inner codec decodes it in the phases of the value
+     */
+    public function testTheInnerCodecDecodesInThePhasesOfTheValue(): void
+    {
+        $violation = self::rejection(self::slugObject(), '{"text":"a-slug"}', Phases::ofUpdate());
+
+        self::assertSame('member_not_allowed', $violation->code);
+        self::assertSame('/schedule/text', $violation->pointer->toString());
+    }
+
+    public function testTheInnerCodecDescribesThePhasesOfTheValue(): void
+    {
+        self::assertSame(
+            '{"type":"object","additionalProperties":false}',
+            json_encode(self::slugObject()->schema(Phases::ofUpdate())->toObject()),
+        );
+    }
+
+    /**
+     * a slug read from an object whose `text` is visible
+     * in a create and in `Read`
+     *
+     * @return MappedCodec<array<int|string, mixed>, Slug>
+     */
+    private static function slugObject(): MappedCodec
+    {
+        return new MappedCodec(
+            new ObjectCodec(
+                ['text' => new StringCodec()],
+                visibility: ['text' => [Lifecycle::Create, Lifecycle::Read]],
+            ),
+            static function (array $members): Slug {
+                return new Slug(is_string($members['text'] ?? null) ? $members['text'] : '');
+            },
+            static function (Slug $slug): array {
+                return ['text' => $slug->text];
+            },
+        );
+    }
+
+    /**
+     * decodes in a create where no filter is given,
+     * for the cases the phase does not decide
+     *
      * @param Codec<mixed> $codec
      */
-    private static function rejection(Codec $codec, string $json): Violation
+    private static function rejection(Codec $codec, string $json, ?VisibilityFilter $visibilityFilter = null): Violation
     {
         try {
-            $codec->decode(json_decode($json, false, flags: JSON_THROW_ON_ERROR), Pointer::root()->descend('schedule'));
+            FilteredCall::decode(
+                $codec,
+                json_decode($json, false, flags: JSON_THROW_ON_ERROR),
+                Pointer::root()->descend('schedule'),
+                $visibilityFilter ?? Phases::ofCreate(),
+            );
         } catch (DecodeException $exception) {
             return $exception->violations()[0];
         }
 
         self::fail('the codec accepted the value');
+    }
+
+    #[IgnoreDeprecations]
+    public function testDecodeWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(MappedCodec::class, 'decode'));
+
+        self::codec()->decode('a-slug', Pointer::root());
+    }
+
+    #[IgnoreDeprecations]
+    public function testSchemaWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(MappedCodec::class, 'schema'));
+
+        self::codec()->schema();
     }
 }

@@ -1007,15 +1007,60 @@ value of a record outside it with 500 instead of a document that breaks the cont
 | `NullableCodec(Codec)` | the inner value or null |
 | `ListCodec(Codec, ?int $minItems, ?int $maxItems)` | a list |
 | `MapCodec(Codec)` | an object whose members share one codec |
-| `ObjectCodec(array $properties, array $required, bool $additionalProperties, array $readOnly, array $writeOnly)` | an object |
-| `OneOfCodec(string $discriminator, array $variants, Closure $discriminatorOf)` | one of several objects |
+| `ObjectCodec(array $properties, array $required, bool $additionalProperties, array $visibility)` | an object |
+| `OneOfCodec(string $discriminator, array $variants, Closure $discriminatorOf, array $visibility)` | one of several objects |
 | `MappedCodec(Codec, Closure $toValue, Closure $fromValue)` | a value object of the plugin |
 
-a member of an `ObjectCodec` named in `$readOnly` travels in responses alone: a request that sends it
-gets 422 `read_only_member` with a pointer to the member, as a read-only field does, and only a
-response must carry it where it is required. a member named in `$writeOnly` travels in requests alone
-and is never written. the contract describes each direction on its own, a request without the
-read-only members and a response without the write-only ones.
+a value is decoded and described for the phases of the lifecycle of a resource, the cases of
+`Codec\Lifecycle`: `Create`, `Read`, `Update`, `Delete` and `Query`. a value of a request takes the
+phases of its method: `Create` for a POST, `Update` for a PATCH, both for a PUT, `Delete` for a DELETE
+and `Query` for a GET or a HEAD, the values of a filter included. a JSON:API document takes those of
+its operation, so an atomic `update` is in `Update`, and a value of a response is in `Read`. an update
+writes the value of an attribute whole, so a member nested in it is written as a create writes it too.
+
+each member of an `ObjectCodec` is visible in the phases `$visibility` names for it, and each variant
+of a `OneOfCodec` in those its `$visibility` names under its discriminator value, in every phase by
+default; `$visibility` is passed by name:
+
+```php
+new ObjectCodec(
+    ['day' => new StringCodec(), 'revision' => new IntegerCodec()],
+    ['day', 'revision'],
+    visibility: ['revision' => [Lifecycle::Read]],
+);
+
+new OneOfCodec(
+    'state',
+    [
+        'available' => new ObjectCodec(['state' => new ConstCodec('available')], ['state']),
+        'adopted' => new ObjectCodec(['state' => new ConstCodec('adopted')], ['state']),
+    ],
+    static function (array $status): string {
+        return $status['state'];
+    },
+    visibility: ['adopted' => [Lifecycle::Read]],
+);
+```
+
+a request that sends a member its phase does not admit gets 422 with a pointer to the member:
+`read_only_member` where the member is visible in `Read` alone, and `member_not_allowed` where it is
+visible in the phase of another request. one that sends a variant its phase does not admit gets 422
+`variant_not_allowed` with a pointer to the member that names the variant; a query parameter and a
+value of a filter get 400 with the parameter. a required member is required only in the phases it is
+visible in. a response carries the members visible in `Read`, and the library responds with 500 to a
+record whose value is of a variant not visible there. the contract describes each phase on its own:
+the schema of a create holds the members and variants visible in `Create`, that of an update those
+visible in `Update` or `Create`, and that of a resource those visible in `Read`. a member or variant
+visible in `Read` alone is marked `readOnly`, and one not visible in `Read` is marked `writeOnly`.
+
+a codec of the plugin implements `Codec` and takes the phases as a `Codec\VisibilityFilter`, the last
+parameter of `decode()` and the one parameter of `schema()`, declared as
+`?VisibilityFilter $visibilityFilter = null`. its `decode()` refuses and its `schema()` leaves out
+each part the filter does not admit, and it passes the filter to the codecs of its parts, `nested()`
+to those of the members of an object. through 1.x the interface names the parameter in a comment,
+so that a codec without it still implements `Codec`; the library calls such a codec without the
+filter, and PHPStan counts the filter a codec of the plugin passes on as one argument too many,
+under the identifier `arguments.count`.
 
 `MappedCodec` turns a decoded value into a value object of the plugin; its `toValue` refuses a value
 with `RejectedValueException`, which becomes a violation at the place of the value, as every refusal
@@ -1941,6 +1986,15 @@ and trait below `Polunich\WpJsonApi` that carries no `@internal` tag, with the p
 members of each that carry none either, and the filter `polunich_wp_jsonapi_query_parameter_handling`
 with its arguments. a class or a member marked `@internal` may change in any
 release, and nothing below `Polunich\WpJsonApi\Tests` is public API.
+
+a minor release may deprecate a part of the public API, which keeps working until the next major
+release removes it. a use of it raises a silenced `E_USER_DEPRECATED`, as the Symfony deprecation
+contracts do, with a message of the form `Since polunich/wp-jsonapi <version>: ...` that names what
+replaces it, and `UPGRADE-2.0.md` lists what a plugin changes before 2.0. an error handler receives
+the notice, PHPUnit among them where its `<source>` sets `ignoreSuppressionOfDeprecations="true"`,
+while PHP's own handler neither shows nor logs it: under `WP_DEBUG` WordPress shows errors on the
+screen, which is the body of a response to a request whose `Accept` and `Content-Type` name no JSON
+media type.
 
 PHPStan keeps the tag in step with that set: `tests/Architecture/PublicApiCheck.php` reports a class
 of the public API that carries the tag, any other class of the library that lacks it, and a class of the public API

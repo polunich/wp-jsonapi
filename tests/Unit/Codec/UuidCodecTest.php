@@ -25,11 +25,14 @@ namespace Polunich\WpJsonApi\Tests\Unit\Codec;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\DecodeException;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\UuidCodec;
 use Polunich\WpJsonApi\Codec\Violation;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\FilterDeprecations;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 
 /**
  * @internal
@@ -41,7 +44,10 @@ final class UuidCodecTest extends TestCase
 
     public function testADecodedUuidIsLowercased(): void
     {
-        self::assertSame(self::UUID, (new UuidCodec())->decode(strtoupper(self::UUID), Pointer::root()));
+        self::assertSame(
+            self::UUID,
+            (new UuidCodec())->decode(strtoupper(self::UUID), Pointer::root(), Phases::ofCreate()),
+        );
     }
 
     #[DataProvider('stringsThatAreNoUuid')]
@@ -94,7 +100,7 @@ final class UuidCodecTest extends TestCase
     #[DataProvider('uuidsOfNoDefinedVersion')]
     public function testTheVersionAndTheVariantAreNotRead(string $input): void
     {
-        self::assertSame($input, (new UuidCodec())->decode($input, Pointer::root()));
+        self::assertSame($input, (new UuidCodec())->decode($input, Pointer::root(), Phases::ofCreate()));
     }
 
     /**
@@ -111,7 +117,7 @@ final class UuidCodecTest extends TestCase
     {
         self::assertSame(
             ['type' => 'string', 'format' => 'uuid'],
-            get_object_vars((new UuidCodec())->schema()->toObject()),
+            get_object_vars((new UuidCodec())->schema(Phases::ofCreate())->toObject()),
         );
     }
 
@@ -163,11 +169,27 @@ final class UuidCodecTest extends TestCase
     private static function violation(mixed $input): Violation
     {
         try {
-            (new UuidCodec())->decode($input, Pointer::root());
+            (new UuidCodec())->decode($input, Pointer::root(), Phases::ofCreate());
         } catch (DecodeException $exception) {
             return $exception->violations()[0];
         }
 
         self::fail('the codec accepted the value');
+    }
+
+    #[IgnoreDeprecations]
+    public function testDecodeWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(UuidCodec::class, 'decode'));
+
+        (new UuidCodec())->decode(self::UUID, Pointer::root());
+    }
+
+    #[IgnoreDeprecations]
+    public function testSchemaWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(UuidCodec::class, 'schema'));
+
+        (new UuidCodec())->schema();
     }
 }

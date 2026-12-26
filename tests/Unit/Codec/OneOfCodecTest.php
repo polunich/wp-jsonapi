@@ -25,16 +25,21 @@ namespace Polunich\WpJsonApi\Tests\Unit\Codec;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\Codec;
 use Polunich\WpJsonApi\Codec\ConstCodec;
 use Polunich\WpJsonApi\Codec\DecodeException;
 use Polunich\WpJsonApi\Codec\IntegerCodec;
+use Polunich\WpJsonApi\Codec\Lifecycle;
 use Polunich\WpJsonApi\Codec\ObjectCodec;
 use Polunich\WpJsonApi\Codec\OneOfCodec;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\StringCodec;
 use Polunich\WpJsonApi\Codec\Violation;
+use Polunich\WpJsonApi\Codec\VisibilityFilter;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\FilterDeprecations;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 use TypeError;
 
 /**
@@ -45,14 +50,14 @@ final class OneOfCodecTest extends TestCase
 {
     public function testTheVariantNamedByTheDiscriminatingMemberDecodesTheObject(): void
     {
-        $decoded = self::codec()->decode(self::wire('{"op":"add","value":1}'), Pointer::root());
+        $decoded = self::codec()->decode(self::wire('{"op":"add","value":1}'), Pointer::root(), Phases::ofCreate());
 
         self::assertSame(['op' => 'add', 'value' => 1], $decoded);
     }
 
     public function testTheVariantSeesEveryMemberOfTheObject(): void
     {
-        $decoded = self::codec()->decode(self::wire('{"op":"remove","name":"a"}'), Pointer::root());
+        $decoded = self::codec()->decode(self::wire('{"op":"remove","name":"a"}'), Pointer::root(), Phases::ofCreate());
 
         self::assertSame(['op' => 'remove', 'name' => 'a'], $decoded);
     }
@@ -117,8 +122,14 @@ final class OneOfCodecTest extends TestCase
     {
         $codec = self::digitsCodec();
 
-        self::assertSame(['type' => '1'], $codec->decode(self::wire('{"type":"1"}'), Pointer::root()));
-        self::assertSame(['type' => '2'], $codec->decode(self::wire('{"type":"2"}'), Pointer::root()));
+        self::assertSame(
+            ['type' => '1'],
+            $codec->decode(self::wire('{"type":"1"}'), Pointer::root(), Phases::ofCreate()),
+        );
+        self::assertSame(
+            ['type' => '2'],
+            $codec->decode(self::wire('{"type":"2"}'), Pointer::root(), Phases::ofCreate()),
+        );
         self::assertEquals((object) ['type' => '1'], $codec->encode(['type' => '1']));
     }
 
@@ -151,8 +162,181 @@ final class OneOfCodecTest extends TestCase
             . '"name":{"type":"string"}},'
             . '"required":["op"],"additionalProperties":false}'
             . ']}',
-            json_encode(self::codec()->schema()->toObject()),
+            json_encode(self::codec()->schema(Phases::ofCreate())->toObject()),
         );
+    }
+
+    /**
+     * @param list<Lifecycle> $visibility
+     */
+    #[DataProvider('visibilitiesWithoutACreate')]
+    public function testAVariantThePhaseDoesNotAdmitIsRefusedAtTheDiscriminatingMember(array $visibility): void
+    {
+        $violation = self::violation(
+            self::wire('{"op":"remove","name":"a"}'),
+            self::codec(['remove' => $visibility]),
+            Phases::ofCreate(),
+        );
+
+        self::assertSame('variant_not_allowed', $violation->code);
+        self::assertSame(['variant' => 'remove'], $violation->parameters);
+        self::assertSame('/op', $violation->pointer->toString());
+    }
+
+    /**
+     * @return iterable<string, array{list<Lifecycle>}>
+     */
+    public static function visibilitiesWithoutACreate(): iterable
+    {
+        yield 'visible in Read alone' => [[Lifecycle::Read]];
+        yield 'visible in an update and in Read' => [[Lifecycle::Read, Lifecycle::Update]];
+    }
+
+    public function testTheAllowedValuesAreTheVariantsThePhaseAdmits(): void
+    {
+        $violation = self::violation(
+            self::wire('{"op":"replace"}'),
+            self::codec(['remove' => [Lifecycle::Read]]),
+            Phases::ofCreate(),
+        );
+
+        self::assertSame('value_not_allowed', $violation->code);
+        self::assertSame(['allowed' => 'add'], $violation->parameters);
+    }
+
+    public function testAVariantIsDecodedInThePhasesThatAdmitIt(): void
+    {
+        $codec = self::codec(['remove' => [Lifecycle::Read, Lifecycle::Update]]);
+
+        self::assertSame(
+            ['op' => 'remove', 'name' => 'a'],
+            $codec->decode(self::wire('{"op":"remove","name":"a"}'), Pointer::root(), Phases::ofUpdate()),
+        );
+    }
+
+    public function testAVariantOfDigitsThePhaseDoesNotAdmitIsNamedAsTheDocumentWritesIt(): void
+    {
+        $violation = self::violation(
+            self::wire('{"type":"1"}'),
+            self::digitsCodec(['1' => [Lifecycle::Read]]),
+            Phases::ofCreate(),
+        );
+
+        self::assertSame('variant_not_allowed', $violation->code);
+        self::assertSame(['variant' => '1'], $violation->parameters);
+    }
+
+    /**
+     * the variant describes the whole object,
+     * so its members are decoded in the phases of the object
+     */
+    public function testTheVariantDecodesInThePhasesOfTheObject(): void
+    {
+        $codec = new OneOfCodec(
+            'op',
+            [
+                'add' => new ObjectCodec(
+                    ['op' => new ConstCodec('add'), 'value' => new IntegerCodec()],
+                    ['op'],
+                    visibility: ['value' => [Lifecycle::Create, Lifecycle::Read]],
+                ),
+            ],
+            static function (array $value): string {
+                return 'add';
+            },
+        );
+
+        $violation = self::violation(self::wire('{"op":"add","value":1}'), $codec, Phases::ofUpdate());
+
+        self::assertSame('member_not_allowed', $violation->code);
+        self::assertSame('/value', $violation->pointer->toString());
+    }
+
+    public function testTheSchemaOfAPhaseIsTheOneOfOfTheVariantsItAdmits(): void
+    {
+        $codec = self::codec(['remove' => [Lifecycle::Read]]);
+
+        self::assertSame(
+            '{"oneOf":['
+            . '{"type":"object","properties":{"op":{"type":"string","const":"add"},'
+            . '"value":{"type":"integer","minimum":0,"maximum":10}},'
+            . '"required":["op"],"additionalProperties":false}'
+            . ']}',
+            json_encode($codec->schema(Phases::ofCreate())->toObject()),
+        );
+        self::assertSame(
+            '{"oneOf":['
+            . '{"type":"object","properties":{"op":{"type":"string","const":"add"},'
+            . '"value":{"type":"integer","minimum":0,"maximum":10}},'
+            . '"required":["op"],"additionalProperties":false},'
+            . '{"type":"object","properties":{"op":{"type":"string","const":"remove"},'
+            . '"name":{"type":"string"}},'
+            . '"required":["op"],"additionalProperties":false,"readOnly":true}'
+            . ']}',
+            json_encode($codec->schema(Phases::ofRead())->toObject()),
+        );
+    }
+
+    public function testTheSchemaMarksAVariantNoResponseCarriesWriteOnly(): void
+    {
+        $schema = self::codec(['add' => [Lifecycle::Create]])->schema(Phases::ofCreate());
+
+        self::assertTrue($schema->oneOf[0]->writeOnly ?? false);
+        self::assertNull($schema->oneOf[1]->writeOnly ?? null);
+    }
+
+    public function testAPhaseThatAdmitsNoVariantDescribesNoValue(): void
+    {
+        $codec = self::codec(['add' => [Lifecycle::Read], 'remove' => [Lifecycle::Read]]);
+        $message = 'the codec has no variant visible in Create, Update, and a oneOf of no variant describes no value';
+
+        try {
+            $codec->decode(
+                self::wire('{"op":"add"}'),
+                Pointer::root(),
+                VisibilityFilter::anyOf(Lifecycle::Create, Lifecycle::Update),
+            );
+            self::fail('the codec decoded a value in a phase that admits no variant');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame($message, $exception->getMessage());
+        }
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($message);
+
+        $codec->schema(VisibilityFilter::anyOf(Lifecycle::Create, Lifecycle::Update));
+    }
+
+    public function testAVisibilityOfAnUndeclaredVariantIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('the visibility names the variant "replace", which is not declared');
+
+        self::codec(['replace' => [Lifecycle::Read]]);
+    }
+
+    #[IgnoreDeprecations]
+    public function testDecodeAndSchemaWithoutAFilterAreDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(OneOfCodec::class, 'decode'));
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(OneOfCodec::class, 'schema'));
+        $codec = self::codec(['remove' => [Lifecycle::Read]]);
+
+        self::assertSame(
+            ['op' => 'add', 'value' => 1],
+            $codec->decode(self::wire('{"op":"add","value":1}'), Pointer::root()),
+        );
+        self::assertCount(2, $codec->schema()->oneOf ?? []);
+    }
+
+    public function testEncodeRefusesAValueOfAVariantNoResponseCarries(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'the value is of a variant not visible in Read, which no response carries: add',
+        );
+
+        self::codec(['add' => [Lifecycle::Create]])->encode(['op' => 'add', 'value' => 1]);
     }
 
     public function testEncodeUsesTheVariantTheDiscriminatorNames(): void
@@ -185,9 +369,11 @@ final class OneOfCodecTest extends TestCase
     }
 
     /**
+     * @param array<int|string, list<Lifecycle>> $visibility
+     *
      * @return OneOfCodec<array<int|string, mixed>>
      */
-    private static function codec(): OneOfCodec
+    private static function codec(array $visibility = []): OneOfCodec
     {
         return new OneOfCodec(
             'op',
@@ -204,6 +390,7 @@ final class OneOfCodecTest extends TestCase
             static function (array $value): string {
                 return is_string($value['op'] ?? null) ? $value['op'] : '';
             },
+            $visibility,
         );
     }
 
@@ -218,9 +405,11 @@ final class OneOfCodecTest extends TestCase
     }
 
     /**
+     * @param array<int|string, list<Lifecycle>> $visibility
+     *
      * @return OneOfCodec<array<int|string, mixed>>
      */
-    private static function digitsCodec(): OneOfCodec
+    private static function digitsCodec(array $visibility = []): OneOfCodec
     {
         return new OneOfCodec(
             'type',
@@ -231,6 +420,7 @@ final class OneOfCodecTest extends TestCase
             static function (array $value): string {
                 return is_string($value['type'] ?? null) ? $value['type'] : '';
             },
+            $visibility,
         );
     }
 
@@ -240,12 +430,18 @@ final class OneOfCodecTest extends TestCase
     }
 
     /**
+     * decodes in a create where no filter is given,
+     * for the cases the phase does not decide
+     *
      * @param OneOfCodec<array<int|string, mixed>>|null $codec
      */
-    private static function violation(mixed $input, ?OneOfCodec $codec = null): Violation
-    {
+    private static function violation(
+        mixed $input,
+        ?OneOfCodec $codec = null,
+        ?VisibilityFilter $visibilityFilter = null,
+    ): Violation {
         try {
-            ($codec ?? self::codec())->decode($input, Pointer::root());
+            ($codec ?? self::codec())->decode($input, Pointer::root(), $visibilityFilter ?? Phases::ofCreate());
         } catch (DecodeException $exception) {
             return $exception->violations()[0];
         }

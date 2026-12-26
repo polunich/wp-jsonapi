@@ -26,39 +26,65 @@ use InvalidArgumentException;
 use Override;
 use Polunich\WpJsonApi\Codec\Schema\JsonType;
 use Polunich\WpJsonApi\Codec\Schema\Schema;
+use Polunich\WpJsonApi\Text\Deprecation;
 use Polunich\WpJsonApi\Text\Printable;
 use stdClass;
 
 /**
  * decodes into an array of the declared members in declaration order,
  * followed by the undeclared members `$additionalProperties` keeps, in document order.
+ *
+ * each member is visible in the phases `$visibility` names for it,
+ * in every phase by default.
+ * `decode()` refuses a member the filter does not admit at its own pointer,
+ * as `read_only_member` where it is visible in `Read` alone,
+ * and as `member_not_allowed` otherwise,
+ * and requires a required member only where the filter admits it;
+ * the values of the members are decoded with `VisibilityFilter::nested()`.
+ * `encode()` writes the members visible in `Read`,
+ * and requires a required one among them.
  * a missing required member is reported at the object itself,
- * since a pointer names only a value that exists;
- * a read-only member the input carries is refused at its own pointer.
- * a required read-only member is required of `encode()` alone,
- * and a required write-only member of `decode()` alone
+ * since a pointer names only a value that exists.
+ *
+ * `$readOnly` and `$writeOnly` are deprecated since 1.4.0
+ * in favor of `$visibility`, and 2.0 removes them
  *
  * @implements Codec<array<int|string, mixed>>
  */
 final readonly class ObjectCodec implements Codec
 {
+    private PartVisibility $partVisibility;
+
     /**
-     * @param array<int|string, Codec<mixed>> $properties           member name => codec
-     * @param list<string>                    $required
-     * @param bool                            $additionalProperties keep undeclared members raw
-     * @param list<string>                    $readOnly             members of responses alone
-     * @param list<string>                    $writeOnly            members of requests alone
+     * @param array<int|string, Codec<mixed>>    $properties
+     *        member name => codec
+     * @param list<string>                       $required
+     * @param bool                               $additionalProperties
+     *        keep undeclared members raw
+     * @param list<string>                       $readOnly
+     *        deprecated: members visible in `Read` alone
+     * @param list<string>                       $writeOnly
+     *        deprecated: members visible in every phase but `Read`
+     * @param array<int|string, list<Lifecycle>> $visibility
+     *        member name => the phases it is visible in
      *
-     * @throws InvalidArgumentException when a required, read-only or write-only name
+     * @throws InvalidArgumentException when a required, read-only
+     *                                  or write-only name
      *                                  is no declared property,
-     *                                  or a member is both read-only and write-only
+     *                                  a member is read-only and write-only,
+     *                                  a member of `$visibility`
+     *                                  is read-only or write-only too,
+     *                                  or `$visibility` names
+     *                                  no declared property,
+     *                                  no phase or a phase twice
      */
     public function __construct(
         private array $properties,
         private array $required = [],
         private bool $additionalProperties = false,
-        private array $readOnly = [],
-        private array $writeOnly = [],
+        array $readOnly = [],
+        array $writeOnly = [],
+        array $visibility = [],
     ) {
         foreach (['required' => $required, 'read-only' => $readOnly, 'write-only' => $writeOnly] as $kind => $names) {
             foreach ($names as $name) {
@@ -75,14 +101,43 @@ final readonly class ObjectCodec implements Codec
                     . Printable::of($name) . ' is both read-only and write-only');
             }
         }
+
+        foreach ([...$readOnly, ...$writeOnly] as $name) {
+            if (array_key_exists($name, $visibility)) {
+                throw new InvalidArgumentException('a member declares its visibility once, and '
+                    . Printable::of($name) . ' is in the visibility and read-only or write-only too');
+            }
+        }
+
+        if ($readOnly !== [] || $writeOnly !== []) {
+            Deprecation::trigger('1.4.0', sprintf(
+                'the arguments readOnly and writeOnly of %s are deprecated, and 2.0 removes them;'
+                . ' declare visibility: [Lifecycle::Read] for a read-only member,'
+                . ' and every phase but Lifecycle::Read for a write-only one',
+                self::class,
+            ));
+        }
+
+        foreach ($readOnly as $name) {
+            $visibility[$name] = [Lifecycle::Read];
+        }
+
+        foreach ($writeOnly as $name) {
+            $visibility[$name] = Lifecycle::requestPhases();
+        }
+
+        $this->partVisibility = new PartVisibility($visibility, array_keys($properties), 'member');
     }
 
     /**
      * @return array<int|string, mixed>
      */
     #[Override]
-    public function decode(mixed $input, Pointer $pointer): array
+    public function decode(mixed $input, Pointer $pointer, ?VisibilityFilter $visibilityFilter = null): array
     {
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'decode');
+        $filter = $visibilityFilter ?? FilteredCall::defaultDecodeFilter();
+
         if (!$input instanceof stdClass) {
             throw new DecodeException([
                 ViolationCode::InvalidType->at($pointer, JsonType::Object->value),
@@ -90,28 +145,33 @@ final readonly class ObjectCodec implements Codec
         }
 
         $members = get_object_vars($input);
+        $nested = $filter->nested();
         $violations = [];
         $decoded = [];
 
         foreach ($this->properties as $key => $codec) {
             $name = (string) $key;
+            $visible = $this->partVisibility->admits($key, $filter);
 
             if (!array_key_exists($name, $members)) {
-                if (in_array($name, $this->required, true) && !in_array($name, $this->readOnly, true)) {
+                if ($visible && in_array($name, $this->required, true)) {
                     $violations[] = ViolationCode::MissingMember->at($pointer, $name);
                 }
 
                 continue;
             }
 
-            if (in_array($name, $this->readOnly, true)) {
-                $violations[] = ViolationCode::ReadOnlyMember->at($pointer->descend($name), $name);
+            if (!$visible) {
+                $refusal = $this->partVisibility->readOnly($key) === true
+                    ? ViolationCode::ReadOnlyMember
+                    : ViolationCode::MemberNotAllowed;
+                $violations[] = $refusal->at($pointer->descend($name), $name);
 
                 continue;
             }
 
             try {
-                $decoded[$name] = $codec->decode($members[$name], $pointer->descend($name));
+                $decoded[$name] = FilteredCall::decode($codec, $members[$name], $pointer->descend($name), $nested);
             } catch (DecodeException $exception) {
                 foreach ($exception->violations() as $violation) {
                     $violations[] = $violation;
@@ -149,12 +209,13 @@ final readonly class ObjectCodec implements Codec
             throw new InvalidArgumentException('the value must be an array of members');
         }
 
+        $read = VisibilityFilter::anyOf(Lifecycle::Read);
         $encoded = [];
 
         foreach ($this->properties as $key => $codec) {
             $name = (string) $key;
 
-            if (in_array($name, $this->writeOnly, true)) {
+            if (!$this->partVisibility->admits($key, $read)) {
                 continue;
             }
 
@@ -186,23 +247,43 @@ final readonly class ObjectCodec implements Codec
         return (object) $encoded;
     }
 
+    /**
+     * the members the filter admits, and the required ones among them.
+     * a member visible in `Read` alone is marked `readOnly`,
+     * and a member not visible in `Read` is marked `writeOnly`
+     */
     #[Override]
-    public function schema(): Schema
+    public function schema(?VisibilityFilter $visibilityFilter = null): Schema
     {
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'schema');
+        $filter = $visibilityFilter ?? FilteredCall::defaultSchemaFilter();
+        $nested = $filter->nested();
         $properties = [];
+        $required = [];
 
         foreach ($this->properties as $key => $codec) {
             $name = (string) $key;
-            $properties[$name] = $codec->schema()->withAnnotations(
-                readOnly: in_array($name, $this->readOnly, true) ? true : null,
-                writeOnly: in_array($name, $this->writeOnly, true) ? true : null,
+
+            if (!$this->partVisibility->admits($key, $filter)) {
+                continue;
+            }
+
+            $properties[$name] = FilteredCall::schema($codec, $nested)->withAnnotations(
+                readOnly: $this->partVisibility->readOnly($key),
+                writeOnly: $this->partVisibility->writeOnly($key),
             );
+        }
+
+        foreach ($this->required as $name) {
+            if (array_key_exists($name, $properties)) {
+                $required[] = $name;
+            }
         }
 
         return new Schema(
             type: JsonType::Object,
             properties: $properties,
-            required: $this->required,
+            required: $required,
             additionalProperties: $this->additionalProperties,
         );
     }

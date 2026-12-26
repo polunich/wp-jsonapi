@@ -24,6 +24,7 @@ namespace Polunich\WpJsonApi\Metadata;
 
 use InvalidArgumentException;
 use Polunich\WpJsonApi\Authentication\SecurityScheme;
+use Polunich\WpJsonApi\Codec\FilteredCall;
 use Polunich\WpJsonApi\Codec\Schema\Format;
 use Polunich\WpJsonApi\Document\MemberName;
 use Polunich\WpJsonApi\Operation\OperationKind;
@@ -154,7 +155,8 @@ final readonly class ResourceMetadata
         if (
             $clientIdPolicy !== ClientIdPolicy::Forbidden
             && !$id->globallyUnique
-            && $id->codec->schema()->format !== Format::Uuid
+            && FilteredCall::schema($id->codec, Visibility::ofOperation(OperationKind::CreateResource))->format
+                !== Format::Uuid
         ) {
             throw new InvalidArgumentException(sprintf(
                 'type "%s" accepts client ids with the policy %s, and its ids are neither declared globally unique'

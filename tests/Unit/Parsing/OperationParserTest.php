@@ -30,6 +30,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\DecodeException;
 use Polunich\WpJsonApi\Codec\IntegerCodec;
+use Polunich\WpJsonApi\Codec\Lifecycle;
+use Polunich\WpJsonApi\Codec\ObjectCodec;
 use Polunich\WpJsonApi\Codec\StringCodec;
 use Polunich\WpJsonApi\Codec\UuidCodec;
 use Polunich\WpJsonApi\Error\ErrorCode;
@@ -1099,14 +1101,17 @@ final class OperationParserTest extends TestCase
     }
 
     /**
+     * `parser()` reads the request where no parser is given
+     *
      * @param Closure(OperationParser): (Operation|PendingWrite) $parse
+     * @param ?OperationParser                                  $parser
      *
      * @return array{int, list<array{string, array<string, scalar>, ?string}>}
      */
-    private static function problems(Closure $parse): array
+    private static function problems(Closure $parse, ?OperationParser $parser = null): array
     {
         try {
-            $parse(self::parser());
+            $parse($parser ?? self::parser());
         } catch (JsonApiException $exception) {
             $problems = [];
 
@@ -1275,6 +1280,63 @@ final class OperationParserTest extends TestCase
             self::assertSame(ErrorCode::MissingQueryParameter, $refusal->descriptions()[0]->code);
             self::assertSame('previewMode', $refusal->descriptions()[0]->parameter);
         }
+    }
+
+    /**
+     * `ageRange` reads its members in the phase of the operation,
+     * and `max` is visible in another phase
+     *
+     * @param list<Lifecycle> $visibility of `max`
+     */
+    #[DataProvider('parametersOfAnotherPhase')]
+    public function testAParameterIsReadInThePhaseOfTheOperation(
+        string $method,
+        RouteTarget $target,
+        OperationKind $kind,
+        array $visibility,
+    ): void {
+        $ageRange = new ObjectCodec(
+            ['min' => new IntegerCodec(), 'max' => new IntegerCodec()],
+            visibility: ['max' => $visibility],
+        );
+        $parser = self::parser(self::registry([
+            $kind->value => [new QueryParameterMetadata('ageRange', $ageRange, false)],
+        ]));
+        $request = self::request($method, ['ageRange' => ['min' => '1', 'max' => '5']]);
+
+        self::assertSame(
+            [400, [['member_not_allowed', ['member' => 'max'], 'ageRange[max]']]],
+            self::problems(
+                static function (OperationParser $parser) use ($request, $target): Operation|PendingWrite {
+                    return self::parse($parser, $request, $target, self::negotiation());
+                },
+                $parser,
+            ),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{
+     *     string,
+     *     RouteTarget,
+     *     OperationKind,
+     *     list<Lifecycle>,
+     * }>
+     */
+    public static function parametersOfAnotherPhase(): iterable
+    {
+        yield 'a fetch of the collection, which is a query' => [
+            'GET',
+            self::collection(),
+            OperationKind::FetchCollection,
+            [Lifecycle::Create, Lifecycle::Read],
+        ];
+        yield 'an update of the resource' => [
+            'PATCH',
+            self::resourceRoute(),
+            OperationKind::UpdateResource,
+            [Lifecycle::Query, Lifecycle::Read],
+        ];
     }
 
     public function testAWriteCarriesItsParametersPastTheContent(): void

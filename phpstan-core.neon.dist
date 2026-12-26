@@ -21,3 +21,11 @@ parameters:
         - src/Server
         - src/Store
         - src/Text
+    ignoreErrors:
+        # through 1.x `Codec` declares the visibility filter
+        # in a comment of its signatures,
+        # so PHPStan counts the filter as one argument too many,
+        # and the library passes it to a `Codec` in this file alone
+        -
+            identifier: arguments.count
+            path: src/Codec/FilteredCall.php

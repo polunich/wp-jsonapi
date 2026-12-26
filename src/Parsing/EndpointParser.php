@@ -25,7 +25,9 @@ namespace Polunich\WpJsonApi\Parsing;
 use LogicException;
 use OutOfBoundsException;
 use Polunich\WpJsonApi\Codec\DecodeException;
+use Polunich\WpJsonApi\Codec\FilteredCall;
 use Polunich\WpJsonApi\Codec\Pointer;
+use Polunich\WpJsonApi\Codec\VisibilityFilter;
 use Polunich\WpJsonApi\Document\Member;
 use Polunich\WpJsonApi\Endpoint\BytesBody;
 use Polunich\WpJsonApi\Endpoint\FormBody;
@@ -54,6 +56,7 @@ use Polunich\WpJsonApi\Metadata\EndpointMetadata;
 use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Metadata\ResourceRegistry;
 use Polunich\WpJsonApi\Metadata\RouteQuery;
+use Polunich\WpJsonApi\Metadata\Visibility;
 use Polunich\WpJsonApi\Operation\Linkage;
 use Polunich\WpJsonApi\Operation\Values;
 use Polunich\WpJsonApi\Query\Fieldset\SparseFieldsets;
@@ -127,7 +130,12 @@ final readonly class EndpointParser
             ));
 
             try {
-                $value = $parameter->codec->decode($segment, Pointer::root());
+                $value = FilteredCall::decode(
+                    $parameter->codec,
+                    $segment,
+                    Pointer::root(),
+                    Visibility::ofMethod($endpoint->method),
+                );
             } catch (DecodeException $refusal) {
                 throw new NotFoundException([new ErrorDescription(ErrorCode::NotFound)], $refusal);
             }
@@ -163,7 +171,12 @@ final readonly class EndpointParser
 
         $this->guard->check($request->query, $route, $handlings, $errors);
 
-        $queryParameters = QueryParameterReader::read($request->query, $route->declared, $errors);
+        $queryParameters = QueryParameterReader::read(
+            $request->query,
+            $route->declared,
+            $errors,
+            Visibility::ofMethod($endpoint->method),
+        );
 
         $root = $endpoint->includeRoot();
         $include = $root !== null && in_array(ParameterFamily::Include, $route->families, true)
@@ -239,7 +252,10 @@ final readonly class EndpointParser
         array $path,
     ): ParsedBody {
         if ($body instanceof MediaBodyMetadata) {
-            return new ParsedBody($this->mediaBody($body, $request), $body->mediaType->toHeaderValue());
+            return new ParsedBody(
+                $this->mediaBody($body, $request, Visibility::ofMethod($endpoint->method)),
+                $body->mediaType->toHeaderValue(),
+            );
         }
 
         return new ParsedBody($this->jsonApiBody($endpoint, $body, $request, $path), MediaType::JSON_API);
@@ -249,11 +265,14 @@ final readonly class EndpointParser
      * @throws JsonApiException
      * @throws RuntimeException
      */
-    private function mediaBody(MediaBodyMetadata $body, ServerRequest $request): JsonBody|FormBody|BytesBody
-    {
+    private function mediaBody(
+        MediaBodyMetadata $body,
+        ServerRequest $request,
+        VisibilityFilter $visibilityFilter,
+    ): JsonBody|FormBody|BytesBody {
         return match ($body->kind) {
-            MediaBodyShapeKind::Json => $this->json($body, $request),
-            MediaBodyShapeKind::Form => $this->form($body, $request),
+            MediaBodyShapeKind::Json => $this->json($body, $request, $visibilityFilter),
+            MediaBodyShapeKind::Form => $this->form($body, $request, $visibilityFilter),
             MediaBodyShapeKind::Bytes => new BytesBody($request->body),
         };
     }
@@ -272,6 +291,7 @@ final readonly class EndpointParser
         $document = $this->json->decode($request->body);
         $errors = new ErrorList($this->statuses);
         $root = Pointer::root();
+        $visibilityFilter = Visibility::ofMethod($endpoint->method);
 
         $read = match ($body->kind) {
             BodyShapeKind::Resource => self::endpointResourceBody($this->documents->parseCreateResource(
@@ -298,6 +318,7 @@ final readonly class EndpointParser
                 self::typeOf($body),
                 Cardinality::ToOne,
                 $errors,
+                $visibilityFilter,
             )?->toLinkage(),
             BodyShapeKind::ToMany => $this->documents->parseLinkage(
                 $document,
@@ -305,8 +326,9 @@ final readonly class EndpointParser
                 self::typeOf($body),
                 Cardinality::ToMany,
                 $errors,
+                $visibilityFilter,
             )?->toLinkage(),
-            BodyShapeKind::Meta => self::meta($document, $body, $errors),
+            BodyShapeKind::Meta => self::meta($document, $body, $errors, $visibilityFilter),
         };
 
         $errors->throwIfAny();
@@ -321,13 +343,13 @@ final readonly class EndpointParser
      * @throws JsonApiException 400 for no JSON,
      *                          422 for each value the codec refuses, with its pointer
      */
-    private function json(MediaBodyMetadata $body, ServerRequest $request): JsonBody
+    private function json(MediaBodyMetadata $body, ServerRequest $request, VisibilityFilter $visibilityFilter): JsonBody
     {
         $value = $this->json->decode($request->body);
         $codec = $body->codec ?? throw new LogicException('a JSON body carries its codec');
 
         try {
-            return new JsonBody($codec->decode($value, Pointer::root()));
+            return new JsonBody(FilteredCall::decode($codec, $value, Pointer::root(), $visibilityFilter));
         } catch (DecodeException $refusal) {
             throw new UnprocessableContentException(ViolationMapper::describe($refusal), $refusal);
         }
@@ -348,7 +370,7 @@ final readonly class EndpointParser
      * @throws JsonApiException
      * @throws RuntimeException when PHP could not store a file
      */
-    private function form(MediaBodyMetadata $body, ServerRequest $request): FormBody
+    private function form(MediaBodyMetadata $body, ServerRequest $request, VisibilityFilter $visibilityFilter): FormBody
     {
         if ($request->formDiscarded) {
             throw new ContentTooLargeException([new ErrorDescription(
@@ -376,9 +398,14 @@ final readonly class EndpointParser
             }
 
             try {
-                $fields[$field->name] = $field->codec->decode(
-                    QueryText::toWire($request->form[$field->name], $field->codec->schema()),
+                $fields[$field->name] = FilteredCall::decode(
+                    $field->codec,
+                    QueryText::toWire(
+                        $request->form[$field->name],
+                        FilteredCall::schema($field->codec, $visibilityFilter),
+                    ),
                     Pointer::root(),
+                    $visibilityFilter,
                 );
             } catch (DecodeException $refusal) {
                 foreach ($refusal->violations() as $violation) {
@@ -475,8 +502,12 @@ final readonly class EndpointParser
      * a document of top-level `meta` alone:
      * a `data` member names primary data the endpoint does not read
      */
-    private static function meta(mixed $document, BodyMetadata $body, ErrorList $errors): ?MetaBody
-    {
+    private static function meta(
+        mixed $document,
+        BodyMetadata $body,
+        ErrorList $errors,
+        VisibilityFilter $visibilityFilter,
+    ): ?MetaBody {
         $root = Pointer::root();
 
         if (!$document instanceof stdClass || !JsonDocument::has($document, Member::META)) {
@@ -494,9 +525,11 @@ final readonly class EndpointParser
         $codec = $body->codec ?? throw new LogicException('a meta body carries the codec of its meta');
 
         try {
-            return new MetaBody($codec->decode(
+            return new MetaBody(FilteredCall::decode(
+                $codec,
                 JsonDocument::member($document, Member::META),
                 $root->descend(Member::META),
+                $visibilityFilter,
             ));
         } catch (DecodeException $refusal) {
             $errors->add(new UnprocessableContentException(ViolationMapper::describe($refusal)));

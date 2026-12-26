@@ -24,6 +24,7 @@ namespace Polunich\WpJsonApi\Parsing;
 
 use OutOfBoundsException;
 use Polunich\WpJsonApi\Codec\DecodeException;
+use Polunich\WpJsonApi\Codec\FilteredCall;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Error\BadRequestException;
 use Polunich\WpJsonApi\Error\ErrorCode;
@@ -31,6 +32,7 @@ use Polunich\WpJsonApi\Error\ErrorDescription;
 use Polunich\WpJsonApi\Error\ErrorList;
 use Polunich\WpJsonApi\Metadata\ApiMetadata;
 use Polunich\WpJsonApi\Metadata\FilterMember;
+use Polunich\WpJsonApi\Metadata\Visibility;
 use Polunich\WpJsonApi\Query\FieldPath;
 use Polunich\WpJsonApi\Query\Filter\AllOf;
 use Polunich\WpJsonApi\Query\Filter\AnyOf;
@@ -47,7 +49,8 @@ use Polunich\WpJsonApi\Query\QueryText;
  * an operator is looked up by the name `Metadata\ApiMetadata::operatorName()` returns for it,
  * and the node carries the operator's own name: `@notIn` under either naming policy.
  * a value is read from its query text by `QueryText`, then decoded by its operator's value codec,
- * built on the attribute's codec, so a filter reads a value as a document does.
+ * built on the attribute's codec, for the phase `Query`:
+ * a filter reads a value as a document does, with the parts visible in a query.
  * a mistake is refused with 400 and never becomes a node: the nodes refuse an impossible value
  * with `InvalidArgumentException`, which is no HTTP error
  *
@@ -294,9 +297,15 @@ final readonly class FilterParser
         }
 
         $codec = $operator->valueCodec($member->codec());
+        $visibilityFilter = Visibility::ofFilter();
 
         try {
-            $value = $codec->decode(QueryText::toWire($operand, $codec->schema()), Pointer::root());
+            $value = FilteredCall::decode(
+                $codec,
+                QueryText::toWire($operand, FilteredCall::schema($codec, $visibilityFilter)),
+                Pointer::root(),
+                $visibilityFilter,
+            );
         } catch (DecodeException $exception) {
             foreach ($exception->violations() as $violation) {
                 self::refuse(

@@ -60,8 +60,10 @@ final readonly class NumberCodec implements Codec
     }
 
     #[Override]
-    public function decode(mixed $input, Pointer $pointer): float
+    public function decode(mixed $input, Pointer $pointer, ?VisibilityFilter $visibilityFilter = null): float
     {
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'decode');
+
         if (is_int($input)) {
             $number = (float) $input;
         } elseif (is_float($input) && !is_nan($input)) {
@@ -98,15 +100,17 @@ final readonly class NumberCodec implements Codec
         }
 
         try {
-            return $this->decode($value, Pointer::root());
+            return $this->decode($value, Pointer::root(), VisibilityFilter::anyOf(Lifecycle::Read));
         } catch (DecodeException $refusal) {
             throw DecodeException::encodeRefusal($refusal->violations(), $refusal);
         }
     }
 
     #[Override]
-    public function schema(): Schema
+    public function schema(?VisibilityFilter $visibilityFilter = null): Schema
     {
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'schema');
+
         return new Schema(
             type: JsonType::Number,
             minimum: $this->minimum ?? self::MINIMUM,

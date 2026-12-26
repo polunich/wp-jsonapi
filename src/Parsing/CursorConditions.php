@@ -26,12 +26,14 @@ use InvalidArgumentException;
 use OutOfBoundsException;
 use Polunich\WpJsonApi\Codec\Codec;
 use Polunich\WpJsonApi\Codec\DecodeException;
+use Polunich\WpJsonApi\Codec\FilteredCall;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Error\BadRequestException;
 use Polunich\WpJsonApi\Error\ErrorCode;
 use Polunich\WpJsonApi\Error\ErrorDescription;
 use Polunich\WpJsonApi\Error\ErrorList;
 use Polunich\WpJsonApi\Metadata\ResourceRegistry;
+use Polunich\WpJsonApi\Metadata\Visibility;
 use Polunich\WpJsonApi\Query\FieldPath;
 use Polunich\WpJsonApi\Query\Filter\AllOf;
 use Polunich\WpJsonApi\Query\Filter\AnyOf;
@@ -180,7 +182,12 @@ final readonly class CursorConditions
             }
 
             try {
-                $values[] = $this->codecOf($type, $field->field)->decode($wire, Pointer::root());
+                $values[] = FilteredCall::decode(
+                    $this->codecOf($type, $field->field),
+                    $wire,
+                    Pointer::root(),
+                    Visibility::ofCursor(),
+                );
             } catch (DecodeException $refusal) {
                 $errors->add(self::invalid($parameter, $refusal));
 

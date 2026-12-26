@@ -30,6 +30,7 @@ use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\Violation;
 use Polunich\WpJsonApi\Error\LibraryErrorCatalog;
 use Polunich\WpJsonApi\Parsing\ViolationMapper;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 
 /**
  * @internal
@@ -83,6 +84,7 @@ final class ViolationMapperTest extends TestCase
             (new IntegerCodec())->decode(
                 '13',
                 Pointer::root()->descend('data')->descend('attributes')->descend('width'),
+                Phases::ofCreate(),
             );
 
             self::fail('the codec accepted a string where it declares an integer');

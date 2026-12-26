@@ -35,7 +35,12 @@ enum ViolationCode: string
     /** the value is not the `const` of the schema */
     case InvalidValue = 'invalid_value';
 
-    /** the value is none of the `enum` values or `oneOf` discriminators of the schema */
+    /**
+     * the value is none of the `enum` values of the schema,
+     * or a discriminator that names no `oneOf` variant;
+     * the allowed values of a discriminator are the variants
+     * visible in the phase of the request
+     */
     case ValueNotAllowed = 'value_not_allowed';
 
     case InvalidFormat = 'invalid_format';
@@ -58,8 +63,24 @@ enum ViolationCode: string
 
     case UnexpectedMember = 'unexpected_member';
 
-    /** a member only a response carries, which a request may not send */
+    /**
+     * a member visible in `Read` alone, which only a response carries
+     * and a request may not send
+     */
     case ReadOnlyMember = 'read_only_member';
+
+    /**
+     * a member that is visible in a phase of a request,
+     * but not in the phase of this request, which may not send it
+     */
+    case MemberNotAllowed = 'member_not_allowed';
+
+    /**
+     * a value of a `oneOf` variant
+     * that is not visible in the phase of the request,
+     * named by its discriminator at the discriminating member
+     */
+    case VariantNotAllowed = 'variant_not_allowed';
 
     /** the default code of `RejectedValueException` */
     case ValueRejected = 'value_rejected';
@@ -80,7 +101,8 @@ enum ViolationCode: string
             self::PatternMismatch => 'pattern',
             self::TooFewItems => 'minItems',
             self::TooManyItems => 'maxItems',
-            self::MissingMember, self::UnexpectedMember, self::ReadOnlyMember => 'member',
+            self::MissingMember, self::UnexpectedMember, self::ReadOnlyMember, self::MemberNotAllowed => 'member',
+            self::VariantNotAllowed => 'variant',
             self::ValueRejected => null,
         };
     }

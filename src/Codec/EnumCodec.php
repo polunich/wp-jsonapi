@@ -77,9 +77,11 @@ final readonly class EnumCodec implements Codec
      * @return T
      */
     #[Override]
-    public function decode(mixed $input, Pointer $pointer): BackedEnum
+    public function decode(mixed $input, Pointer $pointer, ?VisibilityFilter $visibilityFilter = null): BackedEnum
     {
-        $case = $this->enumClass::tryFrom($this->backingValue($input, $pointer));
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'decode');
+        $filter = $visibilityFilter ?? FilteredCall::defaultDecodeFilter();
+        $case = $this->enumClass::tryFrom($this->backingValue($input, $pointer, $filter));
 
         if ($case === null) {
             throw self::notAllowed($pointer, $this->allowedValues());
@@ -99,8 +101,10 @@ final readonly class EnumCodec implements Codec
     }
 
     #[Override]
-    public function schema(): Schema
+    public function schema(?VisibilityFilter $visibilityFilter = null): Schema
     {
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'schema');
+
         return new Schema(
             type: $this->jsonType,
             enum: array_map(static function (BackedEnum $case): int|string {
@@ -114,10 +118,10 @@ final readonly class EnumCodec implements Codec
      * it would name a bound this schema never writes, and the number is no case either way.
      * a type violation passes through, since this schema names the same type
      */
-    private function backingValue(mixed $input, Pointer $pointer): int|string
+    private function backingValue(mixed $input, Pointer $pointer, VisibilityFilter $filter): int|string
     {
         try {
-            return $this->backing->decode($input, $pointer);
+            return $this->backing->decode($input, $pointer, $filter);
         } catch (DecodeException $exception) {
             foreach ($exception->violations() as $violation) {
                 if ($violation->code === ViolationCode::InvalidType->value) {

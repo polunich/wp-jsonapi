@@ -41,6 +41,7 @@ use Polunich\WpJsonApi\Metadata\ResourceMetadata;
 use Polunich\WpJsonApi\Metadata\Route;
 use Polunich\WpJsonApi\Metadata\RouteQuery;
 use Polunich\WpJsonApi\Metadata\SortPath;
+use Polunich\WpJsonApi\Metadata\Visibility;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Query\FieldPath;
 use Polunich\WpJsonApi\Query\Filter\Operators;
@@ -125,7 +126,7 @@ final readonly class ParameterBuilder
         $parameters = [];
 
         foreach ($route->declared as $metadata) {
-            $parameters[] = self::declaredQueryParameter($metadata, $place);
+            $parameters[] = self::declaredQueryParameter($metadata, $place, $kind->method());
         }
 
         foreach ($route->families as $family) {
@@ -149,7 +150,11 @@ final readonly class ParameterBuilder
         $parameters = [];
 
         foreach ($route->declared as $metadata) {
-            $parameters[] = self::declaredQueryParameter($metadata, sprintf('the endpoint "%s"', $endpoint->name));
+            $parameters[] = self::declaredQueryParameter(
+                $metadata,
+                sprintf('the endpoint "%s"', $endpoint->name),
+                $endpoint->method,
+            );
         }
 
         $parameters = [...$parameters, ...$this->collectionReadingParameters($endpoint, $route)];
@@ -842,7 +847,7 @@ final readonly class ParameterBuilder
                 ));
             }
 
-            $schema = $operator->valueCodec($codec)->schema()->forRequest();
+            $schema = Visibility::schemaOfFilter($operator->valueCodec($codec));
             $properties[$this->api->operatorName($operator)] = $schema->toObject();
         }
 
@@ -960,13 +965,18 @@ final readonly class ParameterBuilder
      * a scalar keeps the default style `form`, and any other shape is a `deepObject`;
      * the description writes out a list or a deeper nesting, as `NESTING` does for a filter
      *
-     * @param string $place where it is read, such as `the endpoint "adoptPet"`
+     * @param string $place  where it is read, such as `the endpoint "adoptPet"`
+     * @param string $method the method of the request that reads it,
+     *                       whose phase describes it
      *
      * @return array<string, mixed>
      */
-    private static function declaredQueryParameter(QueryParameterMetadata $metadata, string $place): array
-    {
-        $schema = $metadata->codec->schema()->forRequest();
+    private static function declaredQueryParameter(
+        QueryParameterMetadata $metadata,
+        string $place,
+        string $method,
+    ): array {
+        $schema = Visibility::schemaOfMethod($metadata->codec, $method);
         $parameter = ['name' => $metadata->name, 'in' => 'query'];
 
         if ($metadata->required) {

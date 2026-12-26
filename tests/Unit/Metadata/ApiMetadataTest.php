@@ -31,6 +31,7 @@ use Polunich\WpJsonApi\Codec\Codec;
 use Polunich\WpJsonApi\Codec\DigitsCodec;
 use Polunich\WpJsonApi\Codec\EnumCodec;
 use Polunich\WpJsonApi\Codec\IntegerCodec;
+use Polunich\WpJsonApi\Codec\Lifecycle;
 use Polunich\WpJsonApi\Codec\NullableCodec;
 use Polunich\WpJsonApi\Codec\Schema\JsonType;
 use Polunich\WpJsonApi\Codec\Schema\Schema;
@@ -63,6 +64,7 @@ use Polunich\WpJsonApi\Query\NamingPolicy;
 use Polunich\WpJsonApi\Query\ParameterHandling;
 use Polunich\WpJsonApi\Query\Sort\Sort;
 use Polunich\WpJsonApi\Routing\RouteKind;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\OneVariant;
 use Polunich\WpJsonApi\Tests\Fixtures\Codec\Priority;
 use Polunich\WpJsonApi\Tests\Fixtures\Codec\Shade;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\DescribedCodec;
@@ -931,6 +933,38 @@ final class ApiMetadataTest extends TestCase
             ]),
             'the query parameter "near" of the fetch_related route of relationship "tags" of type "pets"',
         ];
+    }
+
+    public function testRefusesACustomOperatorWhoseOperandDescribesNoValueInAFilter(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'attribute "name" of type "pets" declares operator "@near", and the codec of its operand describes no'
+            . ' value in a filter: the codec has no variant visible in Query, and a oneOf of no variant describes no'
+            . ' value',
+        );
+
+        self::api(
+            resources: new ResourceRegistry([
+                Samples::resource('pets', [Samples::attribute('name', operators: ['@near'])]),
+            ]),
+            operators: Samples::operators([OperatorMetadata::custom('@near', OneVariant::visibleIn(Lifecycle::Read))]),
+        );
+    }
+
+    public function testRefusesARouteParameterWhoseCodecDescribesNoValueInThePhaseOfItsRoute(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'the query parameter "nearBy" of the fetch_resource route of type "pets" has a codec that describes no'
+            . ' value there: the codec has no variant visible in Query, and a oneOf of no variant describes no value',
+        );
+
+        self::api(resources: new ResourceRegistry([Samples::resource('pets', queryParameters: [
+            OperationKind::FetchResource->value => [
+                new QueryParameterMetadata('nearBy', OneVariant::visibleIn(Lifecycle::Create), false),
+            ],
+        ])]));
     }
 
     public function testARouteParameterUnderTheNameOfALanguageParameterIsRefused(): void

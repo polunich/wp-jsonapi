@@ -313,6 +313,22 @@ final class ResponseDocumentsTest extends TestCase
             '{"data": {"type": "pets", "id": "1", "attributes": {"name": "Changed"}}}',
             200,
         ];
+        yield 'an update of a status an update writes' => [
+            'PATCH',
+            '/pets/1',
+            [],
+            ['content-type' => self::JSON_API],
+            '{"data": {"type": "pets", "id": "1", "attributes": {"status": {"state": "available"}}}}',
+            200,
+        ];
+        yield 'an update of a status no update writes' => [
+            'PATCH',
+            '/pets/2',
+            [],
+            ['content-type' => self::JSON_API],
+            '{"data": {"type": "pets", "id": "2", "attributes": {"status": {"state": "adopted"}}}}',
+            422,
+        ];
         yield 'an update with a precondition that holds' => [
             'PATCH',
             '/pets/1',
@@ -661,6 +677,63 @@ final class ResponseDocumentsTest extends TestCase
     }
 
     /**
+     * a create that sends the variant `adopted` of the status,
+     * visible in `Read` alone, is refused
+     * at the member that names the variant
+     */
+    public function testACreateOfAVariantNoCreateWritesIsRefusedAtItsDiscriminator(): void
+    {
+        [$status, $document, $contentType] = self::send(
+            self::server(),
+            'POST',
+            '/pets',
+            [],
+            ['content-type' => self::JSON_API],
+            '{"data": {"type": "pets", "attributes": {"name": "New", "listedAt": "2026-09-01T00:00:00Z",'
+            . ' "status": {"state": "adopted"}}, "relationships": {"owner": {"data": {"type": "customers",'
+            . ' "id": "3"}}}}}',
+        );
+
+        self::assertSame(422, $status, $document);
+        self::assertSame('variant_not_allowed', self::firstErrorCode($document));
+        self::assertSame(
+            '/data/attributes/status/state',
+            self::memberOf($document, 'errors', 0, 'source', 'pointer'),
+        );
+        self::assertResponseMatchesContract(
+            GeneratedOpenApiTest::CONTRACT,
+            '/pets',
+            'POST',
+            $status,
+            $contentType,
+            $document,
+        );
+    }
+
+    public function testTheAdoptionWritesTheVariantNoCreateOrUpdateWrites(): void
+    {
+        [$status, $document, $contentType] = self::send(
+            self::server(),
+            'POST',
+            '/pets/2/adopt',
+            [],
+            ['content-type' => self::JSON_API],
+            '{"data": {"type": "customers", "id": "3"}}',
+        );
+
+        self::assertSame(200, $status, $document);
+        self::assertSame(['state' => 'adopted'], self::memberOf($document, 'data', 'attributes', 'status'));
+        self::assertResponseMatchesContract(
+            GeneratedOpenApiTest::CONTRACT,
+            '/pets/2/adopt',
+            'POST',
+            $status,
+            $contentType,
+            $document,
+        );
+    }
+
+    /**
      * the contract lists 423 by the declaration of the type alone,
      * so losing it fails here once the contract is built again
      */
@@ -744,6 +817,21 @@ final class ResponseDocumentsTest extends TestCase
         self::assertIsArray($error);
 
         return $error['code'] ?? null;
+    }
+
+    /**
+     * the value at the path of member names and array indexes,
+     * or null where the document holds none there
+     */
+    private static function memberOf(string $document, string|int ...$path): mixed
+    {
+        $value = json_decode($document, true, 512, JSON_THROW_ON_ERROR);
+
+        foreach ($path as $step) {
+            $value = is_array($value) ? $value[$step] ?? null : null;
+        }
+
+        return $value;
     }
 
     /**

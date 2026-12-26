@@ -24,7 +24,9 @@ namespace Polunich\WpJsonApi\Parsing;
 
 use InvalidArgumentException;
 use Polunich\WpJsonApi\Codec\DecodeException;
+use Polunich\WpJsonApi\Codec\FilteredCall;
 use Polunich\WpJsonApi\Codec\Pointer;
+use Polunich\WpJsonApi\Codec\VisibilityFilter;
 use Polunich\WpJsonApi\Document\Member;
 use Polunich\WpJsonApi\Error\ErrorCode;
 use Polunich\WpJsonApi\Error\ErrorList;
@@ -35,6 +37,7 @@ use Polunich\WpJsonApi\Metadata\RelationshipMetadata;
 use Polunich\WpJsonApi\Metadata\RelationshipUpdate;
 use Polunich\WpJsonApi\Metadata\ResourceMetadata;
 use Polunich\WpJsonApi\Metadata\ResourceRegistry;
+use Polunich\WpJsonApi\Metadata\Visibility;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Operation\Values;
 use Polunich\WpJsonApi\Text\Printable;
@@ -46,6 +49,10 @@ use stdClass;
  * - its pointer, the root or `/atomic:operations/<n>`, so every pointer written here is absolute
  * - but for `parseLinkage()`, `$declaredLids`: the `lid`s declared so far by type;
  *   a single request declares none
+ *
+ * each value is decoded for the phases of its operation,
+ * as `Metadata\Visibility` gives them,
+ * and the linkage body of an endpoint for those of the endpoint's method.
  *
  * every problem goes into the error list, and a method that found one returns null.
  * where an id stands decides the response to a value its codec refuses:
@@ -98,6 +105,7 @@ final readonly class DocumentParser
                 $dataPointer->descend(Member::ID),
                 $resource,
                 $errors,
+                Visibility::ofOperation(OperationKind::CreateResource),
             );
             $named = $id !== null;
         } elseif ($resource->clientIdPolicy === ClientIdPolicy::Required) {
@@ -217,12 +225,16 @@ final readonly class DocumentParser
             $errors,
             $declaredLids,
             null,
+            Visibility::ofOperation(OperationKind::ReplaceRelationship),
         );
     }
 
     /**
      * the linkage an endpoint reads as its body:
      * one identifier of the type or null, or a list of them
+     *
+     * @param VisibilityFilter $visibilityFilter
+     *        the phase of the method of the endpoint
      */
     public function parseLinkage(
         mixed $document,
@@ -230,6 +242,7 @@ final readonly class DocumentParser
         string $type,
         Cardinality $cardinality,
         ErrorList $errors,
+        VisibilityFilter $visibilityFilter,
     ): ?LocalLinkage {
         if (!$document instanceof stdClass || !JsonDocument::has($document, Member::DATA)) {
             JsonDocument::malformed($errors, $pointer);
@@ -246,6 +259,7 @@ final readonly class DocumentParser
             $errors,
             [],
             null,
+            $visibilityFilter,
         );
     }
 
@@ -259,7 +273,14 @@ final readonly class DocumentParser
         ErrorList $errors,
         array $declaredLids = [],
     ): ?LocalLinkage {
-        return $this->parseMembers($document, $pointer, $relationship, $errors, $declaredLids);
+        return $this->parseMembers(
+            $document,
+            $pointer,
+            $relationship,
+            $errors,
+            $declaredLids,
+            Visibility::ofOperation(OperationKind::AddToRelationship),
+        );
     }
 
     /**
@@ -272,7 +293,14 @@ final readonly class DocumentParser
         ErrorList $errors,
         array $declaredLids = [],
     ): ?LocalLinkage {
-        return $this->parseMembers($document, $pointer, $relationship, $errors, $declaredLids);
+        return $this->parseMembers(
+            $document,
+            $pointer,
+            $relationship,
+            $errors,
+            $declaredLids,
+            Visibility::ofOperation(OperationKind::RemoveFromRelationship),
+        );
     }
 
     /**
@@ -286,6 +314,7 @@ final readonly class DocumentParser
         RelationshipMetadata $relationship,
         ErrorList $errors,
         array $declaredLids,
+        VisibilityFilter $visibilityFilter,
     ): ?LocalLinkage {
         if (!$document instanceof stdClass || !JsonDocument::has($document, Member::DATA)) {
             JsonDocument::malformed($errors, $pointer);
@@ -300,6 +329,7 @@ final readonly class DocumentParser
             $errors,
             $declaredLids,
             null,
+            $visibilityFilter,
         );
     }
 
@@ -362,8 +392,13 @@ final readonly class DocumentParser
     /**
      * a type that forbids client ids responds to any id with 403, as the spec asks
      */
-    private function clientId(mixed $written, Pointer $pointer, ResourceMetadata $resource, ErrorList $errors): ?string
-    {
+    private function clientId(
+        mixed $written,
+        Pointer $pointer,
+        ResourceMetadata $resource,
+        ErrorList $errors,
+        VisibilityFilter $visibilityFilter,
+    ): ?string {
         if ($resource->clientIdPolicy === ClientIdPolicy::Forbidden) {
             JsonDocument::refuse(
                 $errors,
@@ -383,7 +418,7 @@ final readonly class DocumentParser
         }
 
         try {
-            $id = $resource->id->codec->decode($written, $pointer);
+            $id = FilteredCall::decode($resource->id->codec, $written, $pointer, $visibilityFilter);
         } catch (DecodeException $exception) {
             self::violations($errors, $exception);
 
@@ -497,7 +532,12 @@ final readonly class DocumentParser
         }
 
         try {
-            return $resource->id->codec->decode($written, $pointer) === $target;
+            return FilteredCall::decode(
+                $resource->id->codec,
+                $written,
+                $pointer,
+                Visibility::ofOperation(OperationKind::UpdateResource),
+            ) === $target;
         } catch (DecodeException) {
             return false;
         }
@@ -546,7 +586,8 @@ final readonly class DocumentParser
     }
 
     /**
-     * @param bool $creating picks the create or the update write rule
+     * @param bool $creating picks the create or the update write rule,
+     *                       and the phase
      *
      * @return ?Values<mixed>
      */
@@ -570,6 +611,9 @@ final readonly class DocumentParser
             return null;
         }
 
+        $visibilityFilter = Visibility::ofResourceMembers(
+            $creating ? OperationKind::CreateResource : OperationKind::UpdateResource,
+        );
         $values = [];
         $written = true;
 
@@ -598,7 +642,7 @@ final readonly class DocumentParser
             }
 
             try {
-                $values[$name] = $attribute->codec->decode($value, $member);
+                $values[$name] = FilteredCall::decode($attribute->codec, $value, $member, $visibilityFilter);
             } catch (DecodeException $exception) {
                 self::violations($errors, $exception);
                 $written = false;
@@ -705,6 +749,9 @@ final readonly class DocumentParser
                 $errors,
                 $declaredLids,
                 $own,
+                Visibility::ofResourceMembers(
+                    $creating ? OperationKind::CreateResource : OperationKind::UpdateResource,
+                ),
             );
 
             if ($linkage === null) {
@@ -722,9 +769,13 @@ final readonly class DocumentParser
     /**
      * the linkage of identifiers of one type, as a relationship or the body of an endpoint takes it
      *
-     * @param string                                   $type         the type every identifier names
-     * @param bool                                     $nullable     whether a to-one takes `null`
+     * @param string                                   $type
+     *        the type every identifier names
+     * @param bool                                     $nullable
+     *        whether a to-one takes `null`
      * @param array<array-key, array<array-key, true>> $declaredLids
+     * @param VisibilityFilter                         $visibilityFilter
+     *        the phase the ids are decoded for
      */
     private function linkage(
         mixed $data,
@@ -735,9 +786,10 @@ final readonly class DocumentParser
         ErrorList $errors,
         array $declaredLids,
         ?LocalIdentifier $own,
+        VisibilityFilter $visibilityFilter,
     ): ?LocalLinkage {
         if ($cardinality === Cardinality::ToMany) {
-            return $this->members($data, $pointer, $type, $errors, $declaredLids, $own);
+            return $this->members($data, $pointer, $type, $errors, $declaredLids, $own, $visibilityFilter);
         }
 
         if ($data === null) {
@@ -752,7 +804,7 @@ final readonly class DocumentParser
             return null;
         }
 
-        $identifier = $this->identifier($data, $pointer, $type, $errors, $declaredLids, $own);
+        $identifier = $this->identifier($data, $pointer, $type, $errors, $declaredLids, $own, $visibilityFilter);
 
         return $identifier === null ? null : LocalLinkage::toOne($identifier);
     }
@@ -767,6 +819,7 @@ final readonly class DocumentParser
         ErrorList $errors,
         array $declaredLids,
         ?LocalIdentifier $own,
+        VisibilityFilter $visibilityFilter,
     ): ?LocalLinkage {
         if (!is_array($data) || !array_is_list($data)) {
             JsonDocument::malformed($errors, $pointer);
@@ -785,6 +838,7 @@ final readonly class DocumentParser
                 $errors,
                 $declaredLids,
                 $own,
+                $visibilityFilter,
             );
 
             if ($identifier === null) {
@@ -809,6 +863,7 @@ final readonly class DocumentParser
         ErrorList $errors,
         array $declaredLids,
         ?LocalIdentifier $own,
+        VisibilityFilter $visibilityFilter,
     ): ?LocalIdentifier {
         if (!$value instanceof stdClass || !JsonDocument::has($value, Member::TYPE)) {
             JsonDocument::malformed($errors, $pointer);
@@ -858,7 +913,12 @@ final readonly class DocumentParser
             $idPointer = $pointer->descend(Member::ID);
 
             try {
-                $decoded = $this->resources->get($relatedType)->id->codec->decode($id, $idPointer);
+                $decoded = FilteredCall::decode(
+                    $this->resources->get($relatedType)->id->codec,
+                    $id,
+                    $idPointer,
+                    $visibilityFilter,
+                );
             } catch (DecodeException $exception) {
                 self::violations($errors, $exception);
 

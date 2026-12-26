@@ -25,11 +25,14 @@ namespace Polunich\WpJsonApi\Tests\Unit\Codec;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\NumberCodec;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\Schema\JsonType;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\FilterDeprecations;
 use Polunich\WpJsonApi\Tests\Fixtures\Codec\FirstViolation;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 
 /**
  * @internal
@@ -39,12 +42,12 @@ final class NumberCodecTest extends TestCase
 {
     public function testAFloatIsReturnedAsItIs(): void
     {
-        self::assertSame(1.5, (new NumberCodec())->decode(1.5, Pointer::root()));
+        self::assertSame(1.5, (new NumberCodec())->decode(1.5, Pointer::root(), Phases::ofCreate()));
     }
 
     public function testAnIntegerIsDecodedAsAFloat(): void
     {
-        self::assertSame(1.0, (new NumberCodec())->decode(1, Pointer::root()));
+        self::assertSame(1.0, (new NumberCodec())->decode(1, Pointer::root(), Phases::ofCreate()));
     }
 
     #[DataProvider('valuesThatAreNoNumber')]
@@ -108,7 +111,7 @@ final class NumberCodecTest extends TestCase
     {
         self::assertSame(
             ['type' => 'number', 'minimum' => -PHP_FLOAT_MAX, 'maximum' => PHP_FLOAT_MAX],
-            get_object_vars((new NumberCodec())->schema()->toObject()),
+            get_object_vars((new NumberCodec())->schema(Phases::ofCreate())->toObject()),
         );
     }
 
@@ -158,7 +161,7 @@ final class NumberCodecTest extends TestCase
     {
         $codec = new NumberCodec(minimum: 1.5, maximum: 1.5);
 
-        self::assertSame(1.5, $codec->decode(1.5, Pointer::root()));
+        self::assertSame(1.5, $codec->decode(1.5, Pointer::root(), Phases::ofCreate()));
     }
 
     public function testAnEmptyRangeIsRefused(): void
@@ -171,7 +174,7 @@ final class NumberCodecTest extends TestCase
 
     public function testTheSchemaCarriesEveryKeywordTheCodecEnforces(): void
     {
-        $schema = (new NumberCodec(minimum: 0.0, maximum: 1.5))->schema();
+        $schema = (new NumberCodec(minimum: 0.0, maximum: 1.5))->schema(Phases::ofCreate());
 
         self::assertSame(
             ['type' => 'number', 'minimum' => 0.0, 'maximum' => 1.5],
@@ -227,5 +230,21 @@ final class NumberCodecTest extends TestCase
     {
         yield 'a float below the minimum' => [0.25, 'value_too_small'];
         yield 'an integer above the maximum' => [3, 'value_too_large'];
+    }
+
+    #[IgnoreDeprecations]
+    public function testDecodeWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(NumberCodec::class, 'decode'));
+
+        (new NumberCodec())->decode(1.5, Pointer::root());
+    }
+
+    #[IgnoreDeprecations]
+    public function testSchemaWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(NumberCodec::class, 'schema'));
+
+        (new NumberCodec())->schema();
     }
 }

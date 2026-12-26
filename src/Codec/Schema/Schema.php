@@ -24,6 +24,9 @@ namespace Polunich\WpJsonApi\Codec\Schema;
 
 use Closure;
 use InvalidArgumentException;
+use Polunich\WpJsonApi\Codec\Lifecycle;
+use Polunich\WpJsonApi\Codec\VisibilityFilter;
+use Polunich\WpJsonApi\Text\Deprecation;
 use stdClass;
 
 /**
@@ -40,8 +43,11 @@ use stdClass;
  *
  * `readOnly` and `writeOnly` are annotations (JSON Schema 2020-12, validation, section 9.4)
  * whose enforcement is left to the owner of the data,
- * and OpenAPI 3.1.2 dropped the 3.0 rule that limits `required` on them to one direction,
- * so a schema is split by direction with `forRequest()` and `forResponse()`
+ * and OpenAPI 3.1.2 dropped the 3.0 rule
+ * that limits `required` on them to one direction,
+ * so a schema holding a member of one direction would require it of the other.
+ * a codec writes the schema of the phases a `VisibilityFilter` admits,
+ * which holds only the parts those phases carry
  */
 final readonly class Schema
 {
@@ -166,23 +172,63 @@ final readonly class Schema
     /**
      * what a request may carry: every member marked `readOnly` is left out,
      * of `properties` and of `required`, at every depth
+     *
+     * @deprecated since 1.4.0, and 2.0 removes it:
+     *             use the schema a codec writes for the phase of the request
      */
     public function forRequest(): self
     {
-        return $this->without(static function (self $member): bool {
-            return $member->readOnly === true;
-        });
+        self::deprecate('forRequest()');
+
+        return $this->withoutReadOnlyMembers();
     }
 
     /**
      * what a response carries: every member marked `writeOnly` is left out,
      * of `properties` and of `required`, at every depth
+     *
+     * @deprecated since 1.4.0, and 2.0 removes it:
+     *             use the schema a codec writes for the phase `Read`
      */
     public function forResponse(): self
     {
-        return $this->without(static function (self $member): bool {
-            return $member->writeOnly === true;
-        });
+        self::deprecate('forResponse()');
+
+        return $this->withoutWriteOnlyMembers();
+    }
+
+    /**
+     * the schema of the phases of the filter, as the contract of 1.x writes it:
+     * without the members marked `writeOnly` for `Read` alone,
+     * without those marked `readOnly` for phases without `Read`,
+     * and whole for a filter that admits both.
+     * a built-in codec writes no such member for the filter,
+     * so only a codec without the filter, or one that marks its members itself,
+     * loses one, and a member it loses raises a deprecation notice,
+     * since 2.0 keeps it
+     *
+     * @internal
+     */
+    public function directedBy(VisibilityFilter $visibilityFilter): self
+    {
+        $read = $visibilityFilter->admits([Lifecycle::Read]);
+        $requested = $visibilityFilter->admits(Lifecycle::requestPhases());
+
+        if (!$requested) {
+            $directed = $this->withoutWriteOnlyMembers();
+        } elseif (!$read) {
+            $directed = $this->withoutReadOnlyMembers();
+        } else {
+            return $this;
+        }
+
+        if ($directed != $this) {
+            Deprecation::trigger('1.4.0', 'a codec marks a member of its schema readOnly or writeOnly,'
+                . ' which leaves the member out of the contract of a request or of a response,'
+                . ' and 2.0 keeps it; declare the visibility of the member on its ObjectCodec instead');
+        }
+
+        return $directed;
     }
 
     public function toObject(): stdClass
@@ -433,6 +479,31 @@ final readonly class Schema
             is_string($value) => JsonType::String,
             default => null,
         };
+    }
+
+    private static function deprecate(string $method): void
+    {
+        Deprecation::trigger('1.4.0', sprintf(
+            '%s::%s is deprecated, and 2.0 removes it;'
+            . ' pass the %s of the phases the value is for to the schema() of its codec',
+            self::class,
+            $method,
+            VisibilityFilter::class,
+        ));
+    }
+
+    private function withoutReadOnlyMembers(): self
+    {
+        return $this->without(static function (self $member): bool {
+            return $member->readOnly === true;
+        });
+    }
+
+    private function withoutWriteOnlyMembers(): self
+    {
+        return $this->without(static function (self $member): bool {
+            return $member->writeOnly === true;
+        });
     }
 
     /**

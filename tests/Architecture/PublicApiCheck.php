@@ -56,6 +56,8 @@ use Polunich\WpJsonApi\Authentication\Challenge;
 use Polunich\WpJsonApi\Authentication\ChallengeProvider;
 use Polunich\WpJsonApi\Authentication\Identity;
 use Polunich\WpJsonApi\Authentication\SecurityScheme;
+use Polunich\WpJsonApi\Codec\FilteredCall;
+use Polunich\WpJsonApi\Codec\PartVisibility;
 use Polunich\WpJsonApi\Declaration\QueryParameters;
 use Polunich\WpJsonApi\Declaration\WrittenTwice;
 use Polunich\WpJsonApi\Document\MemberName;
@@ -245,7 +247,10 @@ final class PublicApiCheck
      * carry what the parser read of a request to its execution;
      * `ResponseKind` is read off a response, which a handler builds by its named constructors;
      * `QueryText` reads a query value for the parser and writes its shape for the contract;
-     * `WrittenTwice` and `QueryParameters` serve the declaration builders
+     * `WrittenTwice` and `QueryParameters` serve the declaration builders;
+     * `FilteredCall` passes a codec its visibility filter,
+     * and `PartVisibility` holds the visibility
+     * that the built-in codecs declare of their parts
      */
     public static function forLibrary(
         ReflectionProvider $reflectionProvider,
@@ -276,6 +281,8 @@ final class PublicApiCheck
                 CollectionReading::class,
                 WrittenTwice::class,
                 QueryParameters::class,
+                FilteredCall::class,
+                PartVisibility::class,
             ],
             [
                 JsonApi::class,

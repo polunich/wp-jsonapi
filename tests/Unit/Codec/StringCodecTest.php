@@ -25,11 +25,14 @@ namespace Polunich\WpJsonApi\Tests\Unit\Codec;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\DecodeException;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\Schema\JsonType;
 use Polunich\WpJsonApi\Codec\StringCodec;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\FilterDeprecations;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 
 /**
  * @internal
@@ -39,7 +42,7 @@ final class StringCodecTest extends TestCase
 {
     public function testAStringIsReturnedAsItIs(): void
     {
-        self::assertSame('a name', (new StringCodec())->decode('a name', Pointer::root()));
+        self::assertSame('a name', (new StringCodec())->decode('a name', Pointer::root(), Phases::ofCreate()));
     }
 
     #[DataProvider('valuesThatAreNoString')]
@@ -69,7 +72,10 @@ final class StringCodecTest extends TestCase
         $twoCodePoints = "\u{00e9}\u{00e9}";
 
         self::assertSame(4, strlen($twoCodePoints));
-        self::assertSame($twoCodePoints, (new StringCodec(maxLength: 2))->decode($twoCodePoints, Pointer::root()));
+        self::assertSame(
+            $twoCodePoints,
+            (new StringCodec(maxLength: 2))->decode($twoCodePoints, Pointer::root(), Phases::ofCreate()),
+        );
 
         $violation = self::violations(new StringCodec(maxLength: 1), $twoCodePoints)[0];
 
@@ -88,7 +94,7 @@ final class StringCodecTest extends TestCase
     {
         $codec = new StringCodec(minLength: 2, maxLength: 2);
 
-        self::assertSame('ab', $codec->decode('ab', Pointer::root()));
+        self::assertSame('ab', $codec->decode('ab', Pointer::root(), Phases::ofCreate()));
     }
 
     public function testThePatternIsAnchoredAtTheEndOfTheSubject(): void
@@ -107,14 +113,14 @@ final class StringCodecTest extends TestCase
     {
         $codec = new StringCodec(pattern: 'b');
 
-        self::assertSame('abc', $codec->decode('abc', Pointer::root()));
+        self::assertSame('abc', $codec->decode('abc', Pointer::root(), Phases::ofCreate()));
     }
 
     public function testThePatternCountsCodePoints(): void
     {
         $codec = new StringCodec(pattern: '^.$');
 
-        self::assertSame("\u{00e9}", $codec->decode("\u{00e9}", Pointer::root()));
+        self::assertSame("\u{00e9}", $codec->decode("\u{00e9}", Pointer::root(), Phases::ofCreate()));
     }
 
     public function testEveryBrokenKeywordRaisesItsOwnViolation(): void
@@ -159,7 +165,7 @@ final class StringCodecTest extends TestCase
 
     public function testTheSchemaCarriesEveryKeywordTheCodecEnforces(): void
     {
-        $schema = (new StringCodec(minLength: 1, maxLength: 200, pattern: '^[a-z]+$'))->schema();
+        $schema = (new StringCodec(minLength: 1, maxLength: 200, pattern: '^[a-z]+$'))->schema(Phases::ofCreate());
 
         self::assertSame(
             ['type' => 'string', 'minLength' => 1, 'maxLength' => 200, 'pattern' => '^[a-z]+$'],
@@ -169,7 +175,10 @@ final class StringCodecTest extends TestCase
 
     public function testTheSchemaOfAPlainStringNamesTheTypeOnly(): void
     {
-        self::assertSame(['type' => 'string'], get_object_vars((new StringCodec())->schema()->toObject()));
+        self::assertSame(
+            ['type' => 'string'],
+            get_object_vars((new StringCodec())->schema(Phases::ofCreate())->toObject()),
+        );
     }
 
     public function testEncodeReturnsTheString(): void
@@ -218,7 +227,7 @@ final class StringCodecTest extends TestCase
     private static function violations(StringCodec $codec, mixed $input, ?Pointer $pointer = null): array
     {
         try {
-            $codec->decode($input, $pointer ?? Pointer::root());
+            $codec->decode($input, $pointer ?? Pointer::root(), Phases::ofCreate());
         } catch (DecodeException $exception) {
             return $exception->violations();
         }
@@ -232,5 +241,21 @@ final class StringCodecTest extends TestCase
         $this->expectExceptionMessage('the pattern is not a valid regular expression: (\\n');
 
         new StringCodec(pattern: "(\n");
+    }
+
+    #[IgnoreDeprecations]
+    public function testDecodeWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(StringCodec::class, 'decode'));
+
+        (new StringCodec())->decode('a name', Pointer::root());
+    }
+
+    #[IgnoreDeprecations]
+    public function testSchemaWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(StringCodec::class, 'schema'));
+
+        (new StringCodec())->schema();
     }
 }

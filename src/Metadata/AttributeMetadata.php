@@ -26,7 +26,10 @@ use Closure;
 use InvalidArgumentException;
 use LogicException;
 use Polunich\WpJsonApi\Codec\Codec;
+use Polunich\WpJsonApi\Codec\FilteredCall;
 use Polunich\WpJsonApi\Codec\Schema\JsonType;
+use Polunich\WpJsonApi\Codec\Schema\Schema;
+use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Text\Printable;
 
 /**
@@ -35,7 +38,9 @@ use Polunich\WpJsonApi\Text\Printable;
 final readonly class AttributeMetadata
 {
     /**
-     * derived, not declared: true when `Schema::scalarTypes()` of the codec admits null
+     * derived, not declared: true when `Schema::scalarTypes()` of the codec
+     * admits null, in the schema of `Read` for an attribute a response carries,
+     * else of `Create` for one a create writes, else of `Update`
      */
     public bool $nullable;
 
@@ -49,8 +54,15 @@ final readonly class AttributeMetadata
      *
      * @throws InvalidArgumentException when the name is no member name, an @-member, type or id;
      *                                  the attribute has no accessor and a read-only write rule;
+     *                                  its codec describes no value
+     *                                  in a phase it is carried in:
+     *                                  `Read` with an accessor,
+     *                                  `Create` when creatable,
+     *                                  `Update` when updatable,
+     *                                  `Query` with an operator;
      *                                  it is sortable without an accessor
-     *                                  or with a codec that admits no scalar type;
+     *                                  or with a codec
+     *                                  that admits no scalar type in `Read`;
      *                                  an operator is declared twice;
      *                                  or the description is empty
      */
@@ -75,7 +87,8 @@ final readonly class AttributeMetadata
             ));
         }
 
-        $scalarTypes = $codec->schema()->scalarTypes();
+        $schemas = $this->phaseSchemas($accessor !== null, $operators !== []);
+        $scalarTypes = $schemas[array_key_first($schemas)]->scalarTypes();
 
         if ($sortable && $accessor === null) {
             throw new InvalidArgumentException(sprintf(
@@ -129,5 +142,61 @@ final readonly class AttributeMetadata
         }
 
         return ($this->accessor)($record);
+    }
+
+    /**
+     * the schema of each phase the attribute is carried in,
+     * `Read` first where it has an accessor:
+     * a codec that describes no value in one of them is refused here,
+     * as no request or response of the phase could carry the attribute
+     *
+     * @return non-empty-array<string, Schema> by the name of the phase
+     *
+     * @throws InvalidArgumentException when the codec describes no value
+     *                                  in a phase
+     */
+    private function phaseSchemas(bool $read, bool $filtered): array
+    {
+        $phases = [];
+
+        if ($read) {
+            $phases['read by a response'] = Visibility::ofResponse();
+        }
+
+        if ($this->writeRule->creatable) {
+            $phases['written by a create'] = Visibility::ofResourceMembers(OperationKind::CreateResource);
+        }
+
+        if ($this->writeRule->updatable) {
+            $phases['written by an update'] = Visibility::ofResourceMembers(OperationKind::UpdateResource);
+        }
+
+        if ($filtered) {
+            $phases['compared by a filter'] = Visibility::ofFilter();
+        }
+
+        $schemas = [];
+
+        foreach ($phases as $use => $visibilityFilter) {
+            try {
+                $schemas[$use] = FilteredCall::schema($this->codec, $visibilityFilter);
+            } catch (InvalidArgumentException $exception) {
+                throw new InvalidArgumentException(sprintf(
+                    'attribute "%s" is %s, and its codec describes no value there: %s',
+                    $this->name,
+                    $use,
+                    $exception->getMessage(),
+                ), 0, $exception);
+            }
+        }
+
+        if ($schemas === []) {
+            throw new LogicException(sprintf(
+                'attribute "%s" is carried in no phase, which the check of its write rule refuses first',
+                $this->name,
+            ));
+        }
+
+        return $schemas;
     }
 }

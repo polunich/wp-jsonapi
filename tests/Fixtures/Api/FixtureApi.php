@@ -31,11 +31,14 @@ use Polunich\WpJsonApi\ApiBuilder;
 use Polunich\WpJsonApi\Authentication\Challenge;
 use Polunich\WpJsonApi\Authentication\SecurityScheme;
 use Polunich\WpJsonApi\Codec\BooleanCodec;
+use Polunich\WpJsonApi\Codec\ConstCodec;
 use Polunich\WpJsonApi\Codec\DateTimeCodec;
 use Polunich\WpJsonApi\Codec\DigitsCodec;
 use Polunich\WpJsonApi\Codec\IntegerCodec;
+use Polunich\WpJsonApi\Codec\Lifecycle;
 use Polunich\WpJsonApi\Codec\NullableCodec;
 use Polunich\WpJsonApi\Codec\ObjectCodec;
+use Polunich\WpJsonApi\Codec\OneOfCodec;
 use Polunich\WpJsonApi\Codec\StringCodec;
 use Polunich\WpJsonApi\Codec\UuidCodec;
 use Polunich\WpJsonApi\Declaration\Attribute;
@@ -67,6 +70,11 @@ use ReflectionProperty;
  *
  * the `orders` of a pet declare `notFilterable()`,
  * and the `customer` of an order declares `notSortable()`.
+ *
+ * the `status` of a pet is a `oneOf`
+ * whose variant `adopted` is visible in `Read` alone:
+ * a create and an update write `available`,
+ * and only the adoption makes a pet `adopted`.
  *
  * the 423 of deleting a pet `InMemoryStore::reserve()` marks
  * and the 409 of an adoption by the customer who owns the pet already
@@ -144,6 +152,15 @@ final class FixtureApi
                     ->required()
                     ->sortable()
                     ->filter('@gte', '@lt', '@between'),
+            )
+            ->attribute(
+                Attribute::make('status', self::status())
+                    ->accessor(static function (Record $record): mixed {
+                        return $record->attribute('status');
+                    })
+                    ->creatable()
+                    ->updatable()
+                    ->description('whether the pet waits for an owner'),
             )
             ->relationship(
                 ToOne::make('owner', InMemoryStore::CUSTOMERS)
@@ -484,5 +501,23 @@ final class FixtureApi
     private static function exceptionMappers(): array
     {
         return [new PetOwnedAlreadyMapper(), new PetReservedMapper()];
+    }
+
+    /**
+     * @return OneOfCodec<array<int|string, mixed>>
+     */
+    private static function status(): OneOfCodec
+    {
+        return new OneOfCodec(
+            'state',
+            [
+                'available' => new ObjectCodec(['state' => new ConstCodec('available')], ['state']),
+                'adopted' => new ObjectCodec(['state' => new ConstCodec('adopted')], ['state']),
+            ],
+            static function (array $status): string {
+                return is_string($status['state'] ?? null) ? $status['state'] : '';
+            },
+            ['adopted' => [Lifecycle::Read]],
+        );
     }
 }

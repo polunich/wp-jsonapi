@@ -33,15 +33,19 @@ use Polunich\WpJsonApi\Codec\ConstCodec;
 use Polunich\WpJsonApi\Codec\DateCodec;
 use Polunich\WpJsonApi\Codec\DecodeException;
 use Polunich\WpJsonApi\Codec\EnumCodec;
+use Polunich\WpJsonApi\Codec\FilteredCall;
 use Polunich\WpJsonApi\Codec\IntegerCodec;
+use Polunich\WpJsonApi\Codec\Lifecycle;
 use Polunich\WpJsonApi\Codec\ListCodec;
 use Polunich\WpJsonApi\Codec\MappedCodec;
 use Polunich\WpJsonApi\Codec\ObjectCodec;
+use Polunich\WpJsonApi\Codec\OneOfCodec;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\RejectedValueException;
 use Polunich\WpJsonApi\Codec\StringCodec;
 use Polunich\WpJsonApi\Codec\Violation;
 use Polunich\WpJsonApi\Codec\ViolationCode;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 use Polunich\WpJsonApi\Tests\Fixtures\Codec\Priority;
 use Polunich\WpJsonApi\Tests\Fixtures\Codec\Slug;
 use RecursiveDirectoryIterator;
@@ -81,6 +85,8 @@ final class ViolationCodeTest extends TestCase
                 'missing_member' => 'member',
                 'unexpected_member' => 'member',
                 'read_only_member' => 'member',
+                'member_not_allowed' => 'member',
+                'variant_not_allowed' => 'variant',
                 'value_rejected' => null,
             ],
             $cases,
@@ -134,7 +140,7 @@ final class ViolationCodeTest extends TestCase
         mixed $input,
     ): void {
         try {
-            $codec->decode($input, Pointer::root());
+            FilteredCall::decode($codec, $input, Pointer::root(), Phases::ofCreate());
         } catch (DecodeException $exception) {
             $violation = $exception->violations()[0];
             $parameter = $code->parameter();
@@ -161,7 +167,7 @@ final class ViolationCodeTest extends TestCase
 
     /**
      * per case, in case order: the parameter value,
-     * and a built-in codec with an input that raises the case
+     * and a built-in codec with an input that raises the case in a create
      *
      * @return iterable<string, array{ViolationCode, string|int|null, Codec<mixed>, mixed}>
      */
@@ -198,8 +204,33 @@ final class ViolationCodeTest extends TestCase
         yield 'read_only_member' => [
             ViolationCode::ReadOnlyMember,
             'version',
-            new ObjectCodec(['version' => new StringCodec()], readOnly: ['version']),
+            new ObjectCodec(['version' => new StringCodec()], visibility: ['version' => [Lifecycle::Read]]),
             (object) ['version' => '3'],
+        ];
+        yield 'member_not_allowed' => [
+            ViolationCode::MemberNotAllowed,
+            'nickname',
+            new ObjectCodec(
+                ['nickname' => new StringCodec()],
+                visibility: ['nickname' => [Lifecycle::Read, Lifecycle::Update]],
+            ),
+            (object) ['nickname' => 'Rex'],
+        ];
+        yield 'variant_not_allowed' => [
+            ViolationCode::VariantNotAllowed,
+            'retired',
+            new OneOfCodec(
+                'status',
+                [
+                    'active' => new ObjectCodec(['status' => new ConstCodec('active')], ['status']),
+                    'retired' => new ObjectCodec(['status' => new ConstCodec('retired')], ['status']),
+                ],
+                static function (mixed $value): string {
+                    return 'retired';
+                },
+                ['retired' => [Lifecycle::Read]],
+            ),
+            (object) ['status' => 'retired'],
         ];
         yield 'value_rejected' => [
             ViolationCode::ValueRejected,

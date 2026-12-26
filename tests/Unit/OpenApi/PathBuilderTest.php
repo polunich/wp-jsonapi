@@ -29,6 +29,7 @@ use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Authentication\SecurityScheme;
 use Polunich\WpJsonApi\Codec\DigitsCodec;
 use Polunich\WpJsonApi\Codec\IntegerCodec;
+use Polunich\WpJsonApi\Codec\Lifecycle;
 use Polunich\WpJsonApi\Codec\ListCodec;
 use Polunich\WpJsonApi\Codec\ObjectCodec;
 use Polunich\WpJsonApi\Codec\StringCodec;
@@ -60,6 +61,7 @@ use Polunich\WpJsonApi\Metadata\WriteRule;
 use Polunich\WpJsonApi\OpenApi\PathBuilder;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Query\NamingPolicy;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;
 use Polunich\WpJsonApi\Tests\Fixtures\OpenApi\SchemaMembers;
 use ReflectionClass;
@@ -1166,8 +1168,8 @@ final class PathBuilderTest extends TestCase
                 'schema' => (object) [
                     'type' => 'object',
                     'properties' => (object) [
-                        'caption' => (new StringCodec())->schema()->toObject(),
-                        'tags' => (new ListCodec(new StringCodec()))->schema()->toObject(),
+                        'caption' => (new StringCodec())->schema(Phases::ofCreate())->toObject(),
+                        'tags' => (new ListCodec(new StringCodec()))->schema(Phases::ofCreate())->toObject(),
                         'photo' => (object) ['description' => 'a file of the form'],
                     ],
                     'required' => ['caption', 'photo'],
@@ -1178,7 +1180,7 @@ final class PathBuilderTest extends TestCase
             $content['multipart/form-data'],
         );
         self::assertEquals(
-            (object) ['schema' => (new IntegerCodec())->schema()->toObject()],
+            (object) ['schema' => (new IntegerCodec())->schema(Phases::ofCreate())->toObject()],
             $content['application/json'],
         );
         self::assertEquals(new stdClass(), $content['image/png']);
@@ -1284,7 +1286,7 @@ final class PathBuilderTest extends TestCase
         self::assertEquals(new stdClass(), $content['image/png']);
         self::assertEquals((object) ['schema' => (object) ['type' => 'string']], $content['text/csv']);
         self::assertEquals(
-            (object) ['schema' => (new IntegerCodec())->schema()->toObject()],
+            (object) ['schema' => (new IntegerCodec())->schema(Phases::ofRead())->toObject()],
             $content['application/json'],
         );
         self::assertSame(
@@ -1294,16 +1296,16 @@ final class PathBuilderTest extends TestCase
     }
 
     /**
-     * a JSON body and a form field are read from requests,
+     * a JSON body and a form field are read
+     * from requests of the method of the endpoint,
      * and a JSON media response is written,
-     * so each carries the members of its direction alone
+     * so each carries the members of its phase alone
      */
-    public function testTheMediaBodiesAndResponsesDescribeTheMembersOfTheirDirection(): void
+    public function testTheMediaBodiesAndResponsesDescribeTheMembersOfTheirPhase(): void
     {
         $codec = new ObjectCodec(
             ['version' => new StringCodec(), 'secret' => new StringCodec()],
-            readOnly: ['version'],
-            writeOnly: ['secret'],
+            visibility: ['version' => [Lifecycle::Read], 'secret' => [Lifecycle::Create]],
         );
         $endpoint = Samples::endpoint(
             responses: [204 => new ResponseMetadata(ResponseShapeKind::NoContent, null, null, null, null, null)],
@@ -1331,13 +1333,18 @@ final class PathBuilderTest extends TestCase
         $responses = SchemaMembers::object(self::operationOf($paths, '/pets/{id}/photo', 'get'), 'responses');
         $contents = self::map(SchemaMembers::object(get_object_vars($responses), '200'), 'content');
         $form = SchemaMembers::object(SchemaMembers::object($bodies, 'application/x-www-form-urlencoded'), 'schema');
-        $request = $codec->schema()->forRequest()->toObject();
+        $request = '{"type":"object","properties":{"secret":{"type":"string","writeOnly":true}},'
+            . '"additionalProperties":false}';
 
-        self::assertEquals((object) ['schema' => $request], $bodies['application/json']);
-        self::assertEquals($request, SchemaMembers::object(SchemaMembers::object($form, 'properties'), 'schedule'));
-        self::assertEquals(
-            (object) ['schema' => $codec->schema()->forResponse()->toObject()],
-            $contents['application/json'],
+        self::assertSame('{"schema":' . $request . '}', json_encode($bodies['application/json']));
+        self::assertSame(
+            $request,
+            json_encode(SchemaMembers::object(SchemaMembers::object($form, 'properties'), 'schedule')),
+        );
+        self::assertSame(
+            '{"schema":{"type":"object","properties":{"version":{"type":"string","readOnly":true}},'
+            . '"additionalProperties":false}}',
+            json_encode($contents['application/json']),
         );
     }
 

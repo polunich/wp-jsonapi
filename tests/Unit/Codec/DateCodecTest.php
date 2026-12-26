@@ -29,11 +29,14 @@ use DateTimeZone;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\DateCodec;
 use Polunich\WpJsonApi\Codec\DecodeException;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\Violation;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\FilterDeprecations;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 
 /**
  * @internal
@@ -43,7 +46,7 @@ final class DateCodecTest extends TestCase
 {
     public function testADateIsDecodedAsMidnightUtc(): void
     {
-        $decoded = (new DateCodec())->decode('2026-09-16', Pointer::root());
+        $decoded = (new DateCodec())->decode('2026-09-16', Pointer::root(), Phases::ofCreate());
 
         self::assertSame('2026-09-16T00:00:00+00:00', $decoded->format(DateTimeInterface::RFC3339));
         self::assertSame('UTC', $decoded->getTimezone()->getName());
@@ -51,7 +54,7 @@ final class DateCodecTest extends TestCase
 
     public function testALeapDayIsADate(): void
     {
-        $decoded = (new DateCodec())->decode('2024-02-29', Pointer::root());
+        $decoded = (new DateCodec())->decode('2024-02-29', Pointer::root(), Phases::ofCreate());
 
         self::assertSame('2024-02-29', $decoded->format('Y-m-d'));
     }
@@ -109,7 +112,7 @@ final class DateCodecTest extends TestCase
     {
         self::assertSame(
             ['type' => 'string', 'format' => 'date'],
-            get_object_vars((new DateCodec())->schema()->toObject()),
+            get_object_vars((new DateCodec())->schema(Phases::ofCreate())->toObject()),
         );
     }
 
@@ -138,11 +141,27 @@ final class DateCodecTest extends TestCase
     private static function violation(mixed $input): Violation
     {
         try {
-            (new DateCodec())->decode($input, Pointer::root());
+            (new DateCodec())->decode($input, Pointer::root(), Phases::ofCreate());
         } catch (DecodeException $exception) {
             return $exception->violations()[0];
         }
 
         self::fail('the codec accepted the value');
+    }
+
+    #[IgnoreDeprecations]
+    public function testDecodeWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(DateCodec::class, 'decode'));
+
+        (new DateCodec())->decode('2026-09-16', Pointer::root());
+    }
+
+    #[IgnoreDeprecations]
+    public function testSchemaWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(DateCodec::class, 'schema'));
+
+        (new DateCodec())->schema();
     }
 }

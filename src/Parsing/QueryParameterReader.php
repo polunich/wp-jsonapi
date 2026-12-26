@@ -23,7 +23,9 @@ declare(strict_types=1);
 namespace Polunich\WpJsonApi\Parsing;
 
 use Polunich\WpJsonApi\Codec\DecodeException;
+use Polunich\WpJsonApi\Codec\FilteredCall;
 use Polunich\WpJsonApi\Codec\Pointer;
+use Polunich\WpJsonApi\Codec\VisibilityFilter;
 use Polunich\WpJsonApi\Error\BadRequestException;
 use Polunich\WpJsonApi\Error\ErrorCode;
 use Polunich\WpJsonApi\Error\ErrorDescription;
@@ -46,13 +48,20 @@ final readonly class QueryParameterReader
     private function __construct() {}
 
     /**
-     * @param array<array-key, mixed>      $query    the query of the request
+     * @param array<array-key, mixed>      $query
+     *        the query of the request
      * @param list<QueryParameterMetadata> $declared
+     * @param VisibilityFilter             $visibilityFilter
+     *        the phase of the method of the request
      *
      * @return Values<mixed> by name, in declaration order
      */
-    public static function read(array $query, array $declared, ErrorList $errors): Values
-    {
+    public static function read(
+        array $query,
+        array $declared,
+        ErrorList $errors,
+        VisibilityFilter $visibilityFilter,
+    ): Values {
         $values = [];
 
         foreach ($declared as $parameter) {
@@ -68,10 +77,14 @@ final readonly class QueryParameterReader
                 continue;
             }
 
+            $schema = FilteredCall::schema($parameter->codec, $visibilityFilter);
+
             try {
-                $values[$parameter->name] = $parameter->codec->decode(
-                    QueryText::toWire($query[$parameter->name], $parameter->codec->schema()),
+                $values[$parameter->name] = FilteredCall::decode(
+                    $parameter->codec,
+                    QueryText::toWire($query[$parameter->name], $schema),
                     Pointer::root(),
+                    $visibilityFilter,
                 );
             } catch (DecodeException $refusal) {
                 foreach ($refusal->violations() as $violation) {

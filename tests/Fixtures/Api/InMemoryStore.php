@@ -68,7 +68,8 @@ use Polunich\WpJsonApi\Store\VersionMismatchException;
  * a deletion takes the record out of every relationship that points at it,
  * as a foreign key with ON DELETE does. every record is one the client may see.
  *
- * a new pet gets the next number,
+ * a new pet gets the next number
+ * and the status `available` where the create writes none,
  * a new order a counted-up version 4 UUID and the moment the store was given,
  * so every run gets the same documents
  *
@@ -102,7 +103,7 @@ final class InMemoryStore implements
      * every record carries all of them, whether a write names them or not
      */
     private const ATTRIBUTES = [
-        self::PETS => ['name', 'description', 'listedAt'],
+        self::PETS => ['name', 'description', 'listedAt', 'status'],
         self::CUSTOMERS => ['name'],
         self::ORDERS => ['address', 'placedAt'],
     ];
@@ -180,6 +181,7 @@ final class InMemoryStore implements
                     'name' => 'Rex',
                     'description' => 'a beagle who loves long walks.',
                     'listedAt' => new DateTimeImmutable('2026-01-02T10:00:00+00:00'),
+                    'status' => ['state' => 'adopted'],
                 ],
                 ['owner' => '1'],
                 ['orders' => [$order(1), $order(2)]],
@@ -192,6 +194,7 @@ final class InMemoryStore implements
                     'name' => 'Whiskers',
                     'description' => null,
                     'listedAt' => new DateTimeImmutable('2026-02-03T11:30:00+00:00'),
+                    'status' => ['state' => 'available'],
                 ],
                 ['owner' => '2'],
                 ['orders' => []],
@@ -204,6 +207,7 @@ final class InMemoryStore implements
                     'name' => 'Nemo',
                     'description' => 'a clownfish.',
                     'listedAt' => new DateTimeImmutable('2026-03-04T09:15:00.250000+02:00'),
+                    'status' => ['state' => 'available'],
                 ],
                 ['owner' => '1'],
                 ['orders' => [$order(3)]],
@@ -365,6 +369,10 @@ final class InMemoryStore implements
 
         if ($type === self::ORDERS) {
             $attributes['placedAt'] = $this->now;
+        }
+
+        if ($type === self::PETS) {
+            $attributes['status'] = ['state' => 'available'];
         }
 
         [$toOne, $toMany] = $this->linkages($type, $operation->relationships);

@@ -110,6 +110,48 @@ final class WriteRoutesTest extends WordPressTestCase
         self::assertMatchesContract($response, '/pets/1', 'PATCH');
     }
 
+    /**
+     * the variant `adopted` of the status is visible in `Read` alone:
+     * a create and an update that send it are refused
+     * at the member that names the variant, and the adoption writes it
+     */
+    public function testAVariantNoRequestWritesIsRefusedAndTheAdoptionWritesIt(): void
+    {
+        $adopted = '"status": {"state": "adopted"}';
+        $created = self::send(
+            'POST',
+            '/pets',
+            [],
+            ['content-type' => self::JSON_API],
+            str_replace('"listedAt"', $adopted . ', "listedAt"', self::pet('An adopted pet')),
+        );
+        $updated = self::send(
+            'PATCH',
+            '/pets/2',
+            [],
+            ['content-type' => self::JSON_API],
+            '{"data": {"type": "pets", "id": "2", "attributes": {' . $adopted . '}}}',
+        );
+        $adoption = self::send(
+            'POST',
+            '/pets/2/adopt',
+            [],
+            ['content-type' => self::JSON_API],
+            '{"data": {"type": "customers", "id": "3"}}',
+        );
+
+        self::assertSame(422, $created->status, $created->body);
+        self::assertSame('variant_not_allowed', $created->member('errors', 0, 'code'));
+        self::assertSame('/data/attributes/status/state', $created->member('errors', 0, 'source', 'pointer'));
+        self::assertMatchesContract($created, '/pets', 'POST');
+        self::assertSame(422, $updated->status, $updated->body);
+        self::assertSame('/data/attributes/status/state', $updated->member('errors', 0, 'source', 'pointer'));
+        self::assertMatchesContract($updated, '/pets/2', 'PATCH');
+        self::assertSame(200, $adoption->status, $adoption->body);
+        self::assertSame('adopted', $adoption->member('data', 'attributes', 'status', 'state'));
+        self::assertMatchesContract($adoption, '/pets/2/adopt', 'POST');
+    }
+
     public function testADeletionRespondsWithNoContent(): void
     {
         $response = self::send('DELETE', '/shop/orders/' . self::ORDER . '2');

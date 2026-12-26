@@ -26,6 +26,7 @@ use InvalidArgumentException;
 use Polunich\WpJsonApi\Authentication\ChallengeProvider;
 use Polunich\WpJsonApi\Authentication\Identity;
 use Polunich\WpJsonApi\Authentication\SecurityScheme;
+use Polunich\WpJsonApi\Codec\FilteredCall;
 use Polunich\WpJsonApi\Declaration\AtomicRoute;
 use Polunich\WpJsonApi\Declaration\Endpoint;
 use Polunich\WpJsonApi\Declaration\Implementation;
@@ -519,6 +520,7 @@ final class ApiBuilder
      */
     public function build(): Api
     {
+        FilteredCall::reportClassesWithoutFilter();
         $schemes = $this->securitySchemes ?? [SecurityScheme::restNonce(), SecurityScheme::applicationPasswords()];
         $resources = new ResourceRegistry($this->resources);
         $api = new ApiMetadata(

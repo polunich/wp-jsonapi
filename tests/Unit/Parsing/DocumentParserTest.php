@@ -27,8 +27,11 @@ use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Polunich\WpJsonApi\Codec\ConstCodec;
 use Polunich\WpJsonApi\Codec\IntegerCodec;
+use Polunich\WpJsonApi\Codec\Lifecycle;
 use Polunich\WpJsonApi\Codec\ObjectCodec;
+use Polunich\WpJsonApi\Codec\OneOfCodec;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\Schema\JsonType;
 use Polunich\WpJsonApi\Codec\Schema\Schema;
@@ -51,6 +54,7 @@ use Polunich\WpJsonApi\Operation\Linkage;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Parsing\DocumentParser;
 use Polunich\WpJsonApi\Parsing\LocalLinkage;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 use Polunich\WpJsonApi\Tests\Fixtures\Codec\TrimmingCodec;
 use Polunich\WpJsonApi\Tests\Fixtures\Endpoint\EndpointSamples;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\DescribedCodec;
@@ -592,7 +596,7 @@ final class DocumentParserTest extends TestCase
         $schedule = new ObjectCodec(
             ['version' => new IntegerCodec(), 'day' => new StringCodec()],
             ['version', 'day'],
-            readOnly: ['version'],
+            visibility: ['version' => [Lifecycle::Read]],
         );
         $parser = new DocumentParser(new ResourceRegistry([Samples::resource(
             'photos',
@@ -612,6 +616,64 @@ final class DocumentParserTest extends TestCase
             [422, [['read_only_member', ['member' => 'version'], '/data/attributes/schedule/version']]],
             self::refusals($errors),
         );
+    }
+
+    public function testACreateRefusesAVariantOfTheValueOfAnAttributeThatNoCreateWrites(): void
+    {
+        $errors = self::errors();
+
+        $body = self::statusParser()->parseCreateResource(
+            self::document('{"data": {"type": "photos", "attributes": {"status": {"kind": "archived"}}}}'),
+            Pointer::root(),
+            ['photos'],
+            $errors,
+        );
+
+        self::assertNull($body);
+        self::assertSame(
+            [422, [['variant_not_allowed', ['variant' => 'archived'], '/data/attributes/status/kind']]],
+            self::refusals($errors),
+        );
+    }
+
+    /**
+     * an update writes the value of an attribute anew,
+     * so the variants and members a create writes are written there too
+     */
+    #[DataProvider('variantsAnUpdateWrites')]
+    public function testAnUpdateWritesTheVariantsOfTheValueOfAnAttributeThatAnUpdateOrACreateWrites(
+        string $document,
+        string $kind,
+    ): void {
+        $errors = self::errors();
+
+        $body = self::statusParser()->parseUpdateResource(
+            self::document($document),
+            Pointer::root(),
+            'photos',
+            '1',
+            null,
+            $errors,
+        );
+
+        self::assertNull($errors->exception());
+        self::assertNotNull($body);
+        self::assertSame(['kind' => $kind], $body->attributes->get('status'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function variantsAnUpdateWrites(): iterable
+    {
+        yield 'a variant an update writes' => [
+            '{"data": {"type": "photos", "id": "1", "attributes": {"status": {"kind": "hidden"}}}}',
+            'hidden',
+        ];
+        yield 'a variant a create writes' => [
+            '{"data": {"type": "photos", "id": "1", "attributes": {"status": {"kind": "pending"}}}}',
+            'pending',
+        ];
     }
 
     public function testAnAtMemberIsNoFieldAndIsIgnored(): void
@@ -1333,6 +1395,7 @@ final class DocumentParserTest extends TestCase
                 'customers',
                 Cardinality::ToOne,
                 $errors,
+                Phases::ofUpdate(),
             )?->toLinkage(),
         );
         self::assertEquals(
@@ -1343,6 +1406,7 @@ final class DocumentParserTest extends TestCase
                 'customers',
                 Cardinality::ToOne,
                 $errors,
+                Phases::ofUpdate(),
             )?->toLinkage(),
         );
         self::assertEquals(
@@ -1353,6 +1417,7 @@ final class DocumentParserTest extends TestCase
                 'customers',
                 Cardinality::ToMany,
                 $errors,
+                Phases::ofUpdate(),
             )?->toLinkage(),
         );
         self::assertNull($errors->exception());
@@ -1375,6 +1440,7 @@ final class DocumentParserTest extends TestCase
             'customers',
             $cardinality,
             $errors,
+            Phases::ofUpdate(),
         ));
         self::assertSame($problems, array_map(static function (ErrorDescription $description): array {
             return [
@@ -1415,6 +1481,37 @@ final class DocumentParserTest extends TestCase
     private static function parser(): DocumentParser
     {
         return new DocumentParser(self::registry());
+    }
+
+    /**
+     * photos with a status of four kinds: `shown` in every phase,
+     * `hidden` written by an update alone, `pending` by a create alone,
+     * and `archived` read alone
+     */
+    private static function statusParser(): DocumentParser
+    {
+        $status = new OneOfCodec(
+            'kind',
+            [
+                'shown' => new ObjectCodec(['kind' => new ConstCodec('shown')], ['kind']),
+                'hidden' => new ObjectCodec(['kind' => new ConstCodec('hidden')], ['kind']),
+                'pending' => new ObjectCodec(['kind' => new ConstCodec('pending')], ['kind']),
+                'archived' => new ObjectCodec(['kind' => new ConstCodec('archived')], ['kind']),
+            ],
+            static function (array $value): string {
+                return is_string($value['kind'] ?? null) ? $value['kind'] : '';
+            },
+            [
+                'hidden' => [Lifecycle::Read, Lifecycle::Update],
+                'pending' => [Lifecycle::Create, Lifecycle::Read],
+                'archived' => [Lifecycle::Read],
+            ],
+        );
+
+        return new DocumentParser(new ResourceRegistry([Samples::resource(
+            'photos',
+            [Samples::attribute('status', $status, writeRule: new WriteRule(true, true, false))],
+        )]));
     }
 
     private static function errors(): ErrorList

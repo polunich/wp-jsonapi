@@ -32,15 +32,18 @@ use Polunich\WpJsonApi\Codec\ConstCodec;
 use Polunich\WpJsonApi\Codec\DateTimeCodec;
 use Polunich\WpJsonApi\Codec\EnumCodec;
 use Polunich\WpJsonApi\Codec\IntegerCodec;
+use Polunich\WpJsonApi\Codec\Lifecycle;
 use Polunich\WpJsonApi\Codec\ListCodec;
 use Polunich\WpJsonApi\Codec\MapCodec;
 use Polunich\WpJsonApi\Codec\NullableCodec;
 use Polunich\WpJsonApi\Codec\ObjectCodec;
+use Polunich\WpJsonApi\Codec\OneOfCodec;
 use Polunich\WpJsonApi\Codec\Schema\JsonType;
 use Polunich\WpJsonApi\Codec\Schema\Schema;
 use Polunich\WpJsonApi\Codec\StringCodec;
 use Polunich\WpJsonApi\Metadata\AttributeMetadata;
 use Polunich\WpJsonApi\Metadata\WriteRule;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\OneVariant;
 use Polunich\WpJsonApi\Tests\Fixtures\Codec\Priority;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\DescribedCodec;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Pet;
@@ -376,6 +379,107 @@ final class AttributeMetadataTest extends TestCase
         ];
         yield 'an enum without null' => [new DescribedCodec(new Schema(enum: ['a', 'b'])), false];
         yield 'an enum with null' => [new DescribedCodec(new Schema(enum: ['a', null])), true];
+    }
+
+    /**
+     * a codec whose `oneOf` has no variant
+     * in a phase the attribute is carried in describes no value there,
+     * and the API fails to build
+     *
+     * @param list<string> $operators
+     */
+    #[DataProvider('phasesWithoutAVariant')]
+    public function testRefusesACodecThatDescribesNoValueInAPhaseTheAttributeIsCarriedIn(
+        Lifecycle $phase,
+        WriteRule $rule,
+        array $operators,
+        string $message,
+    ): void {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($message);
+
+        new AttributeMetadata(
+            'kind',
+            OneVariant::visibleIn($phase),
+            static function (Pet $pet): string {
+                return $pet->name;
+            },
+            $rule,
+            false,
+            $operators,
+            null,
+            false,
+        );
+    }
+
+    /**
+     * the phase of the one variant, which the attribute is carried outside of
+     *
+     * @return iterable<
+     *     string,
+     *     array{Lifecycle, WriteRule, list<string>, string}
+     * >
+     */
+    public static function phasesWithoutAVariant(): iterable
+    {
+        yield 'read by a response' => [
+            Lifecycle::Create,
+            new WriteRule(true, false, false),
+            [],
+            'attribute "kind" is read by a response, and its codec describes no value there: the codec has no variant'
+            . ' visible in Read, and a oneOf of no variant describes no value',
+        ];
+        yield 'written by a create' => [
+            Lifecycle::Read,
+            new WriteRule(true, false, false),
+            [],
+            'attribute "kind" is written by a create, and its codec describes no value there: the codec has no'
+            . ' variant visible in Create, and a oneOf of no variant describes no value',
+        ];
+        yield 'written by an update' => [
+            Lifecycle::Read,
+            new WriteRule(false, true, false),
+            [],
+            'attribute "kind" is written by an update, and its codec describes no value there: the codec has no'
+            . ' variant visible in Create, Update, and a oneOf of no variant describes no value',
+        ];
+        yield 'compared by a filter' => [
+            Lifecycle::Read,
+            WriteRule::readOnly(),
+            ['@eq'],
+            'attribute "kind" is compared by a filter, and its codec describes no value there: the codec has no'
+            . ' variant visible in Query, and a oneOf of no variant describes no value',
+        ];
+    }
+
+    public function testAcceptsACodecThatDescribesAValueInEveryPhaseTheAttributeIsCarriedIn(): void
+    {
+        $codec = new OneOfCodec(
+            'kind',
+            [
+                'dog' => new ObjectCodec(['kind' => new ConstCodec('dog')], ['kind']),
+                'cat' => new ObjectCodec(['kind' => new ConstCodec('cat')], ['kind']),
+            ],
+            static function (array $value): string {
+                return 'dog';
+            },
+            ['dog' => [Lifecycle::Read], 'cat' => [Lifecycle::Create]],
+        );
+
+        $attribute = new AttributeMetadata(
+            'kind',
+            $codec,
+            static function (Pet $pet): string {
+                return $pet->name;
+            },
+            new WriteRule(true, false, false),
+            false,
+            [],
+            null,
+            false,
+        );
+
+        self::assertFalse($attribute->nullable);
     }
 
     /**

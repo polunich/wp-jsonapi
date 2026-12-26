@@ -37,6 +37,8 @@ use Polunich\WpJsonApi\Metadata\EndpointMetadata;
 use Polunich\WpJsonApi\Metadata\RelationshipMetadata;
 use Polunich\WpJsonApi\Metadata\RelationshipUpdate;
 use Polunich\WpJsonApi\Metadata\ResourceMetadata;
+use Polunich\WpJsonApi\Metadata\Visibility;
+use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Query\Pagination\PageMeta;
 use Polunich\WpJsonApi\Routing\RouteKind;
 use stdClass;
@@ -258,7 +260,7 @@ final readonly class DocumentSchemaBuilder
 
             case ResponseShapeKind::Meta:
                 $codec = $response->codec ?? throw new LogicException('a meta response carries its codec');
-                $properties[Member::META] = $codec->schema()->forResponse()->toObject();
+                $properties[Member::META] = Visibility::schemaOfResponse($codec)->toObject();
                 $required[] = Member::META;
 
                 return self::objectSchema(
@@ -312,7 +314,11 @@ final readonly class DocumentSchemaBuilder
         );
     }
 
-    public function endpointBody(BodyMetadata $body): stdClass
+    /**
+     * @param string $method the method of the endpoint,
+     *                       whose phase a meta body is described for
+     */
+    public function endpointBody(BodyMetadata $body, string $method): stdClass
     {
         return match ($body->kind) {
             BodyShapeKind::Resource => self::reference(self::createRequestName((string) $body->type)),
@@ -330,10 +336,10 @@ final readonly class DocumentSchemaBuilder
             ),
             BodyShapeKind::Meta => self::objectSchema(
                 [
-                    Member::META => ($body->codec ?? throw new LogicException('a meta body carries its codec'))
-                        ->schema()
-                        ->forRequest()
-                        ->toObject(),
+                    Member::META => Visibility::schemaOfMethod(
+                        $body->codec ?? throw new LogicException('a meta body carries its codec'),
+                        $method,
+                    )->toObject(),
                     Member::JSONAPI => self::ignored('object', 'the object describing the implementation of the client;'
                         . ' the library reads none of it [spec, Top Level]'),
                     Member::LINKS => self::ignored('object', 'the links of the document; the library reads none of them'
@@ -1173,9 +1179,13 @@ final readonly class DocumentSchemaBuilder
                 continue;
             }
 
-            $schema = $attribute->codec->schema();
-            $directed = $mode === self::MODE_READ ? $schema->forResponse() : $schema->forRequest();
-            $properties[$attribute->name] = $directed->withAnnotations(
+            $codec = $attribute->codec;
+            $schema = match ($mode) {
+                self::MODE_READ => Visibility::schemaOfResponse($codec),
+                self::MODE_CREATE => Visibility::schemaOfResourceMembers($codec, OperationKind::CreateResource),
+                self::MODE_UPDATE => Visibility::schemaOfResourceMembers($codec, OperationKind::UpdateResource),
+            };
+            $properties[$attribute->name] = $schema->withAnnotations(
                 description: $attribute->description,
                 deprecated: $attribute->deprecated ? true : null,
             )->toObject();
@@ -1325,11 +1335,14 @@ final readonly class DocumentSchemaBuilder
     }
 
     /**
-     * `minLength` is at least 1: an empty id identifies no resource, and the server accepts none
+     * `minLength` is at least 1: an empty id identifies no resource,
+     * and the server accepts none.
+     * an id stands in the path of every method of its route
+     * and in every document alike, so one schema of every phase describes it
      */
     private static function idMember(ResourceMetadata $resource): stdClass
     {
-        $schema = $resource->id->codec->schema();
+        $schema = Visibility::schemaOfEveryPhase($resource->id->codec);
         $object = $schema->toObject();
 
         if ($schema->minLength === null || $schema->minLength < 1) {

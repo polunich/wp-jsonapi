@@ -8,6 +8,60 @@ and the filter the library applies.
 
 ## [unreleased]
 
+## [1.4.0] - 2026-12-26
+
+### added
+
+- `Codec\Lifecycle` names the phases of the lifecycle of a resource,
+  `Create`, `Read`, `Update`, `Delete` and `Query`,
+  and `Codec\VisibilityFilter` the phases a value is decoded or described for:
+  a value of a request takes the phases of its method, a JSON:API document those of its operation,
+  and a value of a response `Read`.
+- the argument `visibility` of `ObjectCodec` names the phases each member is visible in,
+  and that of `OneOfCodec` the phases of each variant, every phase by default.
+  a request that sends a part its phase does not admit gets 422 in a body
+  and 400 in a query parameter or a filter,
+  a response carries the parts visible in `Read`,
+  and the contract describes each phase with the parts it admits:
+  a part visible in `Read` alone is marked `readOnly`, and one not visible in `Read` `writeOnly`.
+- the violations `member_not_allowed`, `ViolationCode::MemberNotAllowed`,
+  and `variant_not_allowed`, `ViolationCode::VariantNotAllowed`,
+  refuse a member and a variant of a `oneOf` that the phase of the request does not admit,
+  at the member and at the member that names the variant.
+  a member visible in `Read` alone keeps `read_only_member`.
+- every built-in codec takes a `VisibilityFilter` as the last parameter of `decode()`
+  and the one parameter of `schema()`, and passes it to the codecs of its parts.
+
+### deprecated
+
+- a codec whose `decode()` or `schema()` does not declare the visibility filter:
+  `build()` of `ApiBuilder` reports each such class, and the library calls it without the filter.
+  2.0 declares the filter in the signatures of `Codec`.
+- a call of `decode()` or `schema()` of a built-in codec without a filter,
+  which decodes for every phase of a request and describes every phase.
+- the arguments `readOnly` and `writeOnly` of `ObjectCodec`,
+  which `visibility` replaces.
+- `forRequest()` and `forResponse()` of `Codec\Schema\Schema`:
+  the `schema()` of a codec takes the filter of the phases the value is for.
+- a member that the schema of a codec marks `readOnly` or `writeOnly`
+  is left out of the contract of a request or of a response, which 2.0 keeps whole.
+- the codes `read_only_member` and `read_only_field` of a refusal,
+  which 2.0 names `member_not_allowed` and `field_not_allowed`.
+
+each of these but the codes raises a silenced `E_USER_DEPRECATED`
+under the prefix `Since polunich/wp-jsonapi 1.4.0:`, as the Symfony deprecation contracts do:
+an error handler receives it, and PHP's own handler neither shows nor logs it,
+so PHP never writes it into the body of a response.
+`UPGRADE-2.0.md` says what replaces each of them.
+
+### fixed
+
+- an attribute whose `OneOfCodec` has variants that a response carries and no request writes
+  declares them with `visibility`: the contract of a create and of an update leaves them out,
+  and the library refuses them with 422 `variant_not_allowed` at the member that names the variant;
+  a value of no variant gets `value_not_allowed` with the variants the request may send.
+  the contract listed every variant in every request, and the handler refused the others itself.
+
 ## [1.3.0] - 2026-12-22
 
 ### added
@@ -161,7 +215,8 @@ and the filter the library applies.
 - the contract command line, `vendor/bin/wp-jsonapi openapi build` and `check`, and PHPUnit
   assertions that validate a response against the committed contract.
 
-[unreleased]: https://github.com/polunich/wp-jsonapi/compare/v1.3.0...HEAD
+[unreleased]: https://github.com/polunich/wp-jsonapi/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/polunich/wp-jsonapi/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/polunich/wp-jsonapi/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/polunich/wp-jsonapi/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/polunich/wp-jsonapi/compare/v1.0.0...v1.1.0

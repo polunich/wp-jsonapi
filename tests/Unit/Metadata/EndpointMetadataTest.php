@@ -22,6 +22,7 @@ declare(strict_types=1);
 
 namespace Polunich\WpJsonApi\Tests\Unit\Metadata;
 
+use Closure;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -29,11 +30,13 @@ use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Authentication\SecurityScheme;
 use Polunich\WpJsonApi\Codec\DigitsCodec;
 use Polunich\WpJsonApi\Codec\IntegerCodec;
+use Polunich\WpJsonApi\Codec\Lifecycle;
 use Polunich\WpJsonApi\Codec\StringCodec;
 use Polunich\WpJsonApi\Http\MediaType;
 use Polunich\WpJsonApi\Metadata\Cardinality;
 use Polunich\WpJsonApi\Metadata\Endpoint\BodyMetadata;
 use Polunich\WpJsonApi\Metadata\Endpoint\BodyShapeKind;
+use Polunich\WpJsonApi\Metadata\Endpoint\FormFieldMetadata;
 use Polunich\WpJsonApi\Metadata\Endpoint\MediaBodyMetadata;
 use Polunich\WpJsonApi\Metadata\Endpoint\MediaBodyShapeKind;
 use Polunich\WpJsonApi\Metadata\Endpoint\MediaResponseMetadata;
@@ -43,6 +46,7 @@ use Polunich\WpJsonApi\Metadata\EndpointMetadata;
 use Polunich\WpJsonApi\Metadata\PaginationPolicy;
 use Polunich\WpJsonApi\Metadata\QueryParameterMetadata;
 use Polunich\WpJsonApi\Query\Sort\Sort;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\OneVariant;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;
 use ReflectionClass;
 
@@ -716,6 +720,100 @@ final class EndpointMetadataTest extends TestCase
     {
         yield 'tag' => ['', null, 'tag'];
         yield 'description' => [null, '', 'description'];
+    }
+
+    /**
+     * a value of a request is described
+     * in the phase of the method of the endpoint,
+     * and a value of a response in `Read`
+     *
+     * @param Closure(): EndpointMetadata $endpoint
+     */
+    #[DataProvider('valuesWithoutAVariant')]
+    public function testRefusesACodecThatDescribesNoValueInThePhaseOfItsPlace(Closure $endpoint, string $message): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($message);
+
+        $endpoint();
+    }
+
+    /**
+     * @return iterable<string, array{Closure(): EndpointMetadata, string}>
+     */
+    public static function valuesWithoutAVariant(): iterable
+    {
+        $create = OneVariant::visibleIn(Lifecycle::Create);
+        $read = OneVariant::visibleIn(Lifecycle::Read);
+        $none = 'and a oneOf of no variant describes no value';
+
+        yield 'a query parameter of a GET' => [
+            static function () use ($create): EndpointMetadata {
+                return Samples::endpoint(
+                    'recentPets',
+                    'GET',
+                    '/pets/recent',
+                    [],
+                    queryParameters: [new QueryParameterMetadata('near', $create, false)],
+                    responses: [
+                        204 => new ResponseMetadata(ResponseShapeKind::NoContent, null, null, null, null, null),
+                    ],
+                );
+            },
+            'the endpoint "recentPets" reads the query parameter "near", and its codec describes no value there: the'
+            . ' codec has no variant visible in Query, ' . $none,
+        ];
+        yield 'the meta of a body of a POST' => [
+            static function () use ($read): EndpointMetadata {
+                return Samples::endpoint(body: new BodyMetadata(BodyShapeKind::Meta, null, null, $read));
+            },
+            'the endpoint "adoptPet" reads the meta of a body, and its codec describes no value there: the codec has'
+            . ' no variant visible in Create, ' . $none,
+        ];
+        yield 'a JSON body of a POST' => [
+            static function () use ($read): EndpointMetadata {
+                return Samples::endpoint(
+                    mediaBodies: [
+                        new MediaBodyMetadata(self::mediaType('application/json'), MediaBodyShapeKind::Json, $read),
+                    ],
+                );
+            },
+            'the endpoint "adoptPet" reads a body of application/json, and its codec describes no value there: the'
+            . ' codec has no variant visible in Create, ' . $none,
+        ];
+        yield 'a form field of a PATCH' => [
+            static function () use ($create): EndpointMetadata {
+                return Samples::endpoint(
+                    method: 'PATCH',
+                    mediaBodies: [new MediaBodyMetadata(
+                        self::mediaType('application/x-www-form-urlencoded'),
+                        MediaBodyShapeKind::Form,
+                        null,
+                        [new FormFieldMetadata('kind', $create, true)],
+                    )],
+                );
+            },
+            'the endpoint "adoptPet" reads the form field "kind", and its codec describes no value there: the codec'
+            . ' has no variant visible in Update, ' . $none,
+        ];
+        yield 'the meta of a response' => [
+            static function () use ($create): EndpointMetadata {
+                return Samples::endpoint(
+                    responses: [200 => new ResponseMetadata(ResponseShapeKind::Meta, null, null, null, null, $create)],
+                );
+            },
+            'the endpoint "adoptPet" responds with the meta of a 200, and its codec describes no value there: the'
+            . ' codec has no variant visible in Read, ' . $none,
+        ];
+        yield 'a JSON media response' => [
+            static function () use ($create): EndpointMetadata {
+                return Samples::endpoint(
+                    mediaResponses: [new MediaResponseMetadata(self::mediaType('application/json'), $create)],
+                );
+            },
+            'the endpoint "adoptPet" responds with application/json, and its codec describes no value there: the'
+            . ' codec has no variant visible in Read, ' . $none,
+        ];
     }
 
     /**

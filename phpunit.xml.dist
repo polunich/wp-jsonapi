@@ -4,6 +4,7 @@
          bootstrap="vendor/autoload.php"
          cacheDirectory=".phpunit.cache"
          colors="true"
+         failOnDeprecation="true"
          failOnRisky="true"
          failOnWarning="true"
          enforceTimeLimit="true"
@@ -30,7 +31,7 @@
             <directory>tests/Contract</directory>
         </testsuite>
     </testsuites>
-    <source>
+    <source ignoreSuppressionOfDeprecations="true">
         <include>
             <directory>src</directory>
         </include>

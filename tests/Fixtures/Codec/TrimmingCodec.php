@@ -30,6 +30,7 @@ use Polunich\WpJsonApi\Codec\Schema\JsonType;
 use Polunich\WpJsonApi\Codec\Schema\Schema;
 use Polunich\WpJsonApi\Codec\SegmentCodec;
 use Polunich\WpJsonApi\Codec\Violation;
+use Polunich\WpJsonApi\Codec\VisibilityFilter;
 
 /**
  * an id codec that trims its segment, so a text of spaces decodes to the empty id,
@@ -40,7 +41,7 @@ use Polunich\WpJsonApi\Codec\Violation;
 final readonly class TrimmingCodec implements SegmentCodec
 {
     #[Override]
-    public function decode(mixed $input, Pointer $pointer): string
+    public function decode(mixed $input, Pointer $pointer, ?VisibilityFilter $visibilityFilter = null): string
     {
         if (!is_string($input)) {
             throw new DecodeException([
@@ -62,7 +63,7 @@ final readonly class TrimmingCodec implements SegmentCodec
     }
 
     #[Override]
-    public function schema(): Schema
+    public function schema(?VisibilityFilter $visibilityFilter = null): Schema
     {
         return new Schema(type: JsonType::String);
     }

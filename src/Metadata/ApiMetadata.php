@@ -26,6 +26,7 @@ use InvalidArgumentException;
 use OutOfBoundsException;
 use Polunich\WpJsonApi\Authentication\SecurityScheme;
 use Polunich\WpJsonApi\Codec\Codec;
+use Polunich\WpJsonApi\Codec\FilteredCall;
 use Polunich\WpJsonApi\Codec\Schema\JsonType;
 use Polunich\WpJsonApi\Operation\OperationKind;
 use Polunich\WpJsonApi\Query\Filter\Operators;
@@ -112,13 +113,18 @@ final readonly class ApiMetadata
      *                                  repeat a name, key one by another name,
      *                                  miss an operator an attribute or an id declares,
      *                                  or name a custom one as a client writes a built-in one;
+     *                                  the codec of the operand of an operator
+     *                                  describes no value in a filter;
      *                                  a text operator is declared on an attribute or an id
-     *                                  that admits no string;
+     *                                  that admits no string in a filter;
      *                                  two routes of the API collide;
      *                                  two endpoints or atomic routes share a name;
      *                                  a transaction boundary is declared without an atomic route,
      *                                  or an atomic route without a boundary;
      *                                  a custom query parameter is a-z alone under the strict rule;
+     *                                  a query parameter of a resource route
+     *                                  has a codec that describes no value
+     *                                  for the phase of the route;
      *                                  a query parameter of an endpoint or a route shadows
      *                                  a language parameter;
      *                                  `ParameterHandlings` refuses a handling
@@ -184,6 +190,7 @@ final readonly class ApiMetadata
         $this->checkOperationNames();
         $this->checkTransactionBoundary();
         $this->checkQueryParameterNames();
+        $this->checkQueryParameterSchemas();
         $this->checkLanguageShadows();
         $this->parameterHandlings = $this->handlings($declaredHandlings);
 
@@ -314,6 +321,33 @@ final readonly class ApiMetadata
                     $declared->parameter->name,
                     $declared->place(),
                 )));
+            }
+        }
+    }
+
+    /**
+     * a query parameter of a resource route is described
+     * for the phase of the method of the route; an endpoint checks its own
+     *
+     * @throws InvalidArgumentException when the codec of a parameter
+     *                                  describes no value there
+     */
+    private function checkQueryParameterSchemas(): void
+    {
+        foreach ($this->declaredQueryParameters() as $declared) {
+            if ($declared->kind === null) {
+                continue;
+            }
+
+            try {
+                FilteredCall::schema($declared->parameter->codec, Visibility::ofOperation($declared->kind));
+            } catch (InvalidArgumentException $exception) {
+                throw new InvalidArgumentException(sprintf(
+                    'the query parameter "%s" of %s has a codec that describes no value there: %s',
+                    $declared->parameter->name,
+                    $declared->place(),
+                    $exception->getMessage(),
+                ), 0, $exception);
             }
         }
     }
@@ -705,8 +739,10 @@ final readonly class ApiMetadata
 
     /**
      * @throws InvalidArgumentException when an operator is missing from the table,
+     *                                  the codec of its operand
+     *                                  describes no value in a filter,
      *                                  or a text operator is declared on an attribute or an id
-     *                                  whose codec admits no string
+     *                                  whose codec admits no string in a filter
      */
     private function checkFieldOperators(): void
     {
@@ -733,11 +769,15 @@ final readonly class ApiMetadata
      * @param list<string> $operators
      *
      * @throws InvalidArgumentException when an operator is missing from the table,
+     *                                  the codec of its operand
+     *                                  describes no value in a filter,
      *                                  or a text operator is declared on a codec
-     *                                  that admits no string
+     *                                  that admits no string in a filter
      */
     private function checkOperators(string $field, Codec $codec, array $operators): void
     {
+        $visibilityFilter = Visibility::ofFilter();
+
         foreach ($operators as $name) {
             $operator = $this->operators[$name] ?? null;
 
@@ -749,10 +789,21 @@ final readonly class ApiMetadata
                 ));
             }
 
+            try {
+                FilteredCall::schema($operator->valueCodec($codec), $visibilityFilter);
+            } catch (InvalidArgumentException $exception) {
+                throw new InvalidArgumentException(sprintf(
+                    '%s declares operator "%s", and the codec of its operand describes no value in a filter: %s',
+                    $field,
+                    $name,
+                    $exception->getMessage(),
+                ), 0, $exception);
+            }
+
             if (
                 !$operator->isCustom()
                 && Operators::operandShape($name) === Operators::OPERAND_TEXT
-                && !in_array(JsonType::String, $codec->schema()->scalarTypes(), true)
+                && !in_array(JsonType::String, FilteredCall::schema($codec, $visibilityFilter)->scalarTypes(), true)
             ) {
                 throw new InvalidArgumentException(sprintf(
                     '%s declares the text operator "%s", and its codec admits no string',

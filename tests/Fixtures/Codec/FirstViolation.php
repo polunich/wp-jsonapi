@@ -25,10 +25,14 @@ namespace Polunich\WpJsonApi\Tests\Fixtures\Codec;
 use PHPUnit\Framework\Assert;
 use Polunich\WpJsonApi\Codec\Codec;
 use Polunich\WpJsonApi\Codec\DecodeException;
+use Polunich\WpJsonApi\Codec\FilteredCall;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\Violation;
 
 /**
+ * the first violation a codec raises for a value of a create:
+ * a codec of a value without parts reads every phase alike
+ *
  * @internal
  */
 final readonly class FirstViolation
@@ -39,7 +43,7 @@ final readonly class FirstViolation
     public static function of(Codec $codec, mixed $input): Violation
     {
         try {
-            $codec->decode($input, Pointer::root());
+            FilteredCall::decode($codec, $input, Pointer::root(), Phases::ofCreate());
         } catch (DecodeException $exception) {
             return $exception->violations()[0];
         }

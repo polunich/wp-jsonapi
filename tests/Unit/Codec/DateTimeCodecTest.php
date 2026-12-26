@@ -28,11 +28,14 @@ use DateTimeInterface;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\DateTimeCodec;
 use Polunich\WpJsonApi\Codec\DecodeException;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\Violation;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\FilterDeprecations;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 
 /**
  * @internal
@@ -43,7 +46,7 @@ final class DateTimeCodecTest extends TestCase
     #[DataProvider('dateTimesAndTheirMoment')]
     public function testADateTimeKeepsTheOffsetItWasWrittenWith(string $input, string $expected): void
     {
-        $decoded = (new DateTimeCodec())->decode($input, Pointer::root());
+        $decoded = (new DateTimeCodec())->decode($input, Pointer::root(), Phases::ofCreate());
 
         self::assertSame($expected, $decoded->format('Y-m-d\TH:i:s.uP'));
     }
@@ -65,14 +68,14 @@ final class DateTimeCodecTest extends TestCase
 
     public function testAFractionLongerThanMicrosecondsIsCut(): void
     {
-        $decoded = (new DateTimeCodec())->decode('2026-09-16T10:00:00.1234567Z', Pointer::root());
+        $decoded = (new DateTimeCodec())->decode('2026-09-16T10:00:00.1234567Z', Pointer::root(), Phases::ofCreate());
 
         self::assertSame('123456', $decoded->format('u'));
     }
 
     public function testALeapSecondBecomesTheSecondThatFollowsIt(): void
     {
-        $decoded = (new DateTimeCodec())->decode('2026-09-16T23:59:60Z', Pointer::root());
+        $decoded = (new DateTimeCodec())->decode('2026-09-16T23:59:60Z', Pointer::root(), Phases::ofCreate());
 
         self::assertSame('2026-09-17T00:00:00+00:00', $decoded->format(DateTimeInterface::RFC3339));
     }
@@ -131,7 +134,7 @@ final class DateTimeCodecTest extends TestCase
     {
         self::assertSame(
             ['type' => 'string', 'format' => 'date-time'],
-            get_object_vars((new DateTimeCodec())->schema()->toObject()),
+            get_object_vars((new DateTimeCodec())->schema(Phases::ofCreate())->toObject()),
         );
     }
 
@@ -176,7 +179,7 @@ final class DateTimeCodecTest extends TestCase
         $codec = new DateTimeCodec();
         $value = new DateTimeImmutable('2026-09-16T10:00:00.123456+02:00');
 
-        $decoded = $codec->decode($codec->encode($value), Pointer::root());
+        $decoded = $codec->decode($codec->encode($value), Pointer::root(), Phases::ofCreate());
 
         self::assertSame($value->format('Y-m-d\TH:i:s.uP'), $decoded->format('Y-m-d\TH:i:s.uP'));
     }
@@ -184,11 +187,27 @@ final class DateTimeCodecTest extends TestCase
     private static function violation(mixed $input): Violation
     {
         try {
-            (new DateTimeCodec())->decode($input, Pointer::root());
+            (new DateTimeCodec())->decode($input, Pointer::root(), Phases::ofCreate());
         } catch (DecodeException $exception) {
             return $exception->violations()[0];
         }
 
         self::fail('the codec accepted the value');
+    }
+
+    #[IgnoreDeprecations]
+    public function testDecodeWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(DateTimeCodec::class, 'decode'));
+
+        (new DateTimeCodec())->decode('2026-09-16T10:00:00Z', Pointer::root());
+    }
+
+    #[IgnoreDeprecations]
+    public function testSchemaWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(DateTimeCodec::class, 'schema'));
+
+        (new DateTimeCodec())->schema();
     }
 }

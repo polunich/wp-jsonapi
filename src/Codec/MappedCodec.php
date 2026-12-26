@@ -57,9 +57,12 @@ final readonly class MappedCodec implements Codec
      * @return TOut
      */
     #[Override]
-    public function decode(mixed $input, Pointer $pointer): object
+    public function decode(mixed $input, Pointer $pointer, ?VisibilityFilter $visibilityFilter = null): object
     {
-        $decoded = $this->inner->decode($input, $pointer);
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'decode');
+        $filter = $visibilityFilter ?? FilteredCall::defaultDecodeFilter();
+
+        $decoded = FilteredCall::decode($this->inner, $input, $pointer, $filter);
 
         try {
             return ($this->toValue)($decoded);
@@ -94,9 +97,12 @@ final readonly class MappedCodec implements Codec
     }
 
     #[Override]
-    public function schema(): Schema
+    public function schema(?VisibilityFilter $visibilityFilter = null): Schema
     {
-        return $this->inner->schema();
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'schema');
+        $filter = $visibilityFilter ?? FilteredCall::defaultSchemaFilter();
+
+        return FilteredCall::schema($this->inner, $filter);
     }
 
     /**

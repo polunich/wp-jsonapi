@@ -25,19 +25,23 @@ namespace Polunich\WpJsonApi\Parsing;
 use Closure;
 use LogicException;
 use Polunich\WpJsonApi\Codec\DecodeException;
+use Polunich\WpJsonApi\Codec\FilteredCall;
 use Polunich\WpJsonApi\Codec\Pointer;
+use Polunich\WpJsonApi\Codec\VisibilityFilter;
 use Polunich\WpJsonApi\Document\Member;
 use Polunich\WpJsonApi\Document\OperationCode;
 use Polunich\WpJsonApi\Error\ErrorCode;
 use Polunich\WpJsonApi\Error\ErrorList;
 use Polunich\WpJsonApi\Error\JsonApiException;
 use Polunich\WpJsonApi\Error\StatusSelector;
+use Polunich\WpJsonApi\Http\Method;
 use Polunich\WpJsonApi\Http\ServerRequest;
 use Polunich\WpJsonApi\Localization\LanguagePreferences;
 use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Metadata\RelationshipMetadata;
 use Polunich\WpJsonApi\Metadata\ResourceRegistry;
 use Polunich\WpJsonApi\Metadata\RouteQuery;
+use Polunich\WpJsonApi\Metadata\Visibility;
 use Polunich\WpJsonApi\Operation\AddToRelationship;
 use Polunich\WpJsonApi\Operation\AtomicOperation;
 use Polunich\WpJsonApi\Operation\AtomicOperations;
@@ -357,7 +361,7 @@ final readonly class AtomicParser
             return null;
         }
 
-        $target = $this->localIdentifier($ref, $pointer, $types, $declaredLids, $errors);
+        $target = $this->localIdentifier($ref, $pointer, $types, $declaredLids, $errors, self::visibilityOf($code));
 
         if ($target === null) {
             return null;
@@ -396,6 +400,19 @@ final readonly class AtomicParser
         return [$target, $relationship];
     }
 
+    /**
+     * the phase of the target of an operation,
+     * by the method its code stands for
+     */
+    private static function visibilityOf(OperationCode $code): VisibilityFilter
+    {
+        return Visibility::ofMethod(match ($code) {
+            OperationCode::Add => Method::POST,
+            OperationCode::Update => Method::PATCH,
+            OperationCode::Remove => Method::DELETE,
+        });
+    }
+
     private static function relationshipKind(OperationCode $code): OperationKind
     {
         return match ($code) {
@@ -415,6 +432,7 @@ final readonly class AtomicParser
         array $types,
         array $declaredLids,
         ErrorList $errors,
+        VisibilityFilter $visibilityFilter,
     ): ?LocalIdentifier {
         $type = $this->declaredType($object, $pointer, $types, $errors);
         $named = JsonDocument::has($object, Member::ID) ? Member::ID : Member::LID;
@@ -444,7 +462,12 @@ final readonly class AtomicParser
             $idPointer = $pointer->descend(Member::ID);
 
             try {
-                $id = $this->resources->get($type)->id->codec->decode($written, $idPointer);
+                $id = FilteredCall::decode(
+                    $this->resources->get($type)->id->codec,
+                    $written,
+                    $idPointer,
+                    $visibilityFilter,
+                );
             } catch (DecodeException) {
                 $id = '';
             }
@@ -633,7 +656,14 @@ final readonly class AtomicParser
             return null;
         }
 
-        return $this->localIdentifier($data, $pointer->descend(Member::DATA), $types, $declaredLids, $errors);
+        return $this->localIdentifier(
+            $data,
+            $pointer->descend(Member::DATA),
+            $types,
+            $declaredLids,
+            $errors,
+            Visibility::ofOperation(OperationKind::UpdateResource),
+        );
     }
 
     /**

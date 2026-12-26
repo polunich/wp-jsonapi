@@ -34,7 +34,7 @@ use Polunich\WpJsonApi\Endpoint\Response;
 use Polunich\WpJsonApi\Http\Content;
 use Polunich\WpJsonApi\Operation\Identifier;
 use Polunich\WpJsonApi\Operation\Linkage;
-use Polunich\WpJsonApi\Operation\ReplaceRelationship;
+use Polunich\WpJsonApi\Operation\UpdateResource;
 use Polunich\WpJsonApi\Operation\Values;
 use Polunich\WpJsonApi\Query\FieldPath;
 use Polunich\WpJsonApi\Query\Fieldset\SparseFieldsets;
@@ -89,7 +89,9 @@ final class FixtureEndpoints
     }
 
     /**
-     * `POST /pets/{id}/adopt`: the customer the body names becomes the owner of the pet.
+     * `POST /pets/{id}/adopt`:
+     * the customer the body names becomes the owner of the pet,
+     * and the pet is `adopted`, a status no create or update writes.
      * the store checks the `If-Match` of the request inside the write
      */
     public static function adoptPet(InMemoryStore $store): Handler
@@ -112,10 +114,10 @@ final class FixtureEndpoints
                     throw new PetOwnedAlreadyException($request->path['id'], $customer->id);
                 }
 
-                $this->store->replace(new ReplaceRelationship(
+                $this->store->update(new UpdateResource(
                     new Identifier(InMemoryStore::PETS, $request->path['id']),
-                    'owner',
-                    $owner,
+                    new Values(['status' => ['state' => 'adopted']]),
+                    new Values(['owner' => $owner]),
                     $request->precondition,
                     null,
                     new SparseFieldsets([]),

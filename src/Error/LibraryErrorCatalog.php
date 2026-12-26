@@ -253,6 +253,8 @@ final readonly class LibraryErrorCatalog implements ErrorCatalog
             ViolationCode::MissingMember => 'missing member',
             ViolationCode::UnexpectedMember => 'unexpected member',
             ViolationCode::ReadOnlyMember => 'read-only member',
+            ViolationCode::MemberNotAllowed => 'member not allowed',
+            ViolationCode::VariantNotAllowed => 'variant not allowed',
             ViolationCode::ValueRejected => 'value rejected',
         };
     }
@@ -278,6 +280,8 @@ final readonly class LibraryErrorCatalog implements ErrorCatalog
             ViolationCode::MissingMember => 'the object lacks the member {member}, which is required',
             ViolationCode::UnexpectedMember => 'the object holds the member {member}, which is not declared',
             ViolationCode::ReadOnlyMember => 'the object holds the member {member}, which is not written by a request',
+            ViolationCode::MemberNotAllowed => 'the object holds the member {member}, which a request of this kind may not send',
+            ViolationCode::VariantNotAllowed => 'the value is of the variant {variant}, which a request of this kind may not send',
             ViolationCode::ValueRejected => 'the value has the declared type and is not accepted',
         };
     }

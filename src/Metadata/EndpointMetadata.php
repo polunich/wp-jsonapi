@@ -24,6 +24,7 @@ namespace Polunich\WpJsonApi\Metadata;
 
 use InvalidArgumentException;
 use Polunich\WpJsonApi\Authentication\SecurityScheme;
+use Polunich\WpJsonApi\Codec\FilteredCall;
 use Polunich\WpJsonApi\Http\MediaType;
 use Polunich\WpJsonApi\Http\Method;
 use Polunich\WpJsonApi\Metadata\Endpoint\BodyMetadata;
@@ -126,6 +127,7 @@ final readonly class EndpointMetadata
         $this->checkPage();
         $this->checkMediaResponses();
         $this->checkPreconditions();
+        $this->checkValueSchemas();
 
         SecuritySchemes::checkDistinct($securitySchemes ?? [], sprintf('the endpoint "%s"', $name));
         DeclaredText::check($tag, sprintf('the endpoint "%s"', $name), 'tag');
@@ -364,6 +366,72 @@ final readonly class EndpointMetadata
                 . ' generally defined semantics" (RFC 9110, section 9.3.1)',
                 $this->name,
             ));
+        }
+    }
+
+    /**
+     * each value the endpoint reads is described for the phase of its method,
+     * and each value it responds with for `Read`:
+     * a codec that describes no value there carries none
+     *
+     * @throws InvalidArgumentException when a codec describes no value
+     *                                  in its phase
+     */
+    private function checkValueSchemas(): void
+    {
+        $request = Visibility::ofMethod($this->method);
+        $response = Visibility::ofResponse();
+        $values = [];
+
+        foreach ($this->template->parameters() as $parameter) {
+            $values[] = [sprintf('reads the path parameter "%s"', $parameter->name), $parameter->codec, $request];
+        }
+
+        foreach ($this->queryParameters as $parameter) {
+            $values[] = [sprintf('reads the query parameter "%s"', $parameter->name), $parameter->codec, $request];
+        }
+
+        if ($this->body?->codec !== null) {
+            $values[] = ['reads the meta of a body', $this->body->codec, $request];
+        }
+
+        foreach ($this->mediaBodies as $body) {
+            if ($body->codec !== null) {
+                $values[] = [sprintf('reads a body of %s', $body->mediaType->toHeaderValue()), $body->codec, $request];
+            }
+
+            foreach ($body->fields as $field) {
+                $values[] = [sprintf('reads the form field "%s"', $field->name), $field->codec, $request];
+            }
+        }
+
+        foreach ($this->responses as $status => $declared) {
+            if ($declared->codec !== null) {
+                $values[] = [sprintf('responds with the meta of a %d', $status), $declared->codec, $response];
+            }
+        }
+
+        foreach ($this->mediaResponses as $declared) {
+            if ($declared->codec !== null) {
+                $values[] = [
+                    sprintf('responds with %s', $declared->mediaType->toHeaderValue()),
+                    $declared->codec,
+                    $response,
+                ];
+            }
+        }
+
+        foreach ($values as [$place, $codec, $visibilityFilter]) {
+            try {
+                FilteredCall::schema($codec, $visibilityFilter);
+            } catch (InvalidArgumentException $exception) {
+                throw new InvalidArgumentException(sprintf(
+                    'the endpoint "%s" %s, and its codec describes no value there: %s',
+                    $this->name,
+                    $place,
+                    $exception->getMessage(),
+                ), 0, $exception);
+            }
         }
     }
 

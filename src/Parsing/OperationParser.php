@@ -26,6 +26,7 @@ use InvalidArgumentException;
 use LogicException;
 use OutOfBoundsException;
 use Polunich\WpJsonApi\Codec\DecodeException;
+use Polunich\WpJsonApi\Codec\FilteredCall;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Error\ErrorCode;
 use Polunich\WpJsonApi\Error\ErrorDescription;
@@ -40,6 +41,7 @@ use Polunich\WpJsonApi\Metadata\ParameterHandlings;
 use Polunich\WpJsonApi\Metadata\RelationshipMetadata;
 use Polunich\WpJsonApi\Metadata\ResourceRegistry;
 use Polunich\WpJsonApi\Metadata\RouteQuery;
+use Polunich\WpJsonApi\Metadata\Visibility;
 use Polunich\WpJsonApi\Operation\AddToRelationship;
 use Polunich\WpJsonApi\Operation\CreateResource;
 use Polunich\WpJsonApi\Operation\DeleteResource;
@@ -115,11 +117,16 @@ final readonly class OperationParser
         ParameterHandlings $handlings,
     ): Operation|PendingWrite {
         $kind = self::kindOf($request, $target);
-        $id = $target->id === null ? null : $this->routeId($target);
+        $id = $target->id === null ? null : $this->routeId($target, $kind);
         $route = RouteQuery::ofKind($kind, self::typeOf($target), $target->relationship, $this->resources);
         $errors = new ErrorList($this->statuses);
         $this->guard->check($request->query, $route, $handlings, $errors);
-        $queryParameters = QueryParameterReader::read($request->query, $route->declared, $errors);
+        $queryParameters = QueryParameterReader::read(
+            $request->query,
+            $route->declared,
+            $errors,
+            Visibility::ofOperation($kind),
+        );
 
         if ($kind->carriesContent()) {
             [$include, $fields] = $this->writeFeatures($kind, $request, $target, $errors);
@@ -604,7 +611,7 @@ final readonly class OperationParser
      * @throws LogicException       when the route addresses no id, which the caller checks
      * @throws OutOfBoundsException when the type of the route is not declared
      */
-    private function routeId(RouteTarget $target): string
+    private function routeId(RouteTarget $target, OperationKind $kind): string
     {
         $type = self::typeOf($target);
 
@@ -613,7 +620,12 @@ final readonly class OperationParser
         }
 
         try {
-            $id = $this->resources->get($type)->id->codec->decode($target->id, Pointer::root());
+            $id = FilteredCall::decode(
+                $this->resources->get($type)->id->codec,
+                $target->id,
+                Pointer::root(),
+                Visibility::ofOperation($kind),
+            );
         } catch (DecodeException $refusal) {
             throw self::notFound($refusal);
         }

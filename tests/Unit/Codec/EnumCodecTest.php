@@ -26,11 +26,14 @@ use BackedEnum;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\EnumCodec;
 use Polunich\WpJsonApi\Codec\Pointer;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\FilterDeprecations;
 use Polunich\WpJsonApi\Tests\Fixtures\Codec\FirstViolation;
 use Polunich\WpJsonApi\Tests\Fixtures\Codec\NoCases;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 use Polunich\WpJsonApi\Tests\Fixtures\Codec\Priority;
 use Polunich\WpJsonApi\Tests\Fixtures\Codec\Shade;
 use Polunich\WpJsonApi\Tests\Fixtures\Codec\Unbacked;
@@ -44,13 +47,22 @@ final class EnumCodecTest extends TestCase
 {
     public function testABackingValueIsDecodedAsItsCase(): void
     {
-        self::assertSame(Priority::Low, (new EnumCodec(Priority::class))->decode(1, Pointer::root()));
-        self::assertSame(Shade::Dark, (new EnumCodec(Shade::class))->decode('dark', Pointer::root()));
+        self::assertSame(
+            Priority::Low,
+            (new EnumCodec(Priority::class))->decode(1, Pointer::root(), Phases::ofCreate()),
+        );
+        self::assertSame(
+            Shade::Dark,
+            (new EnumCodec(Shade::class))->decode('dark', Pointer::root(), Phases::ofCreate()),
+        );
     }
 
     public function testAFloatThatNamesTheBackingIntegerIsDecodedAsItsCase(): void
     {
-        self::assertSame(Priority::Low, (new EnumCodec(Priority::class))->decode(1.0, Pointer::root()));
+        self::assertSame(
+            Priority::Low,
+            (new EnumCodec(Priority::class))->decode(1.0, Pointer::root(), Phases::ofCreate()),
+        );
     }
 
     public function testAValueThatIsNoCaseIsRefusedWithTheAllowedValues(): void
@@ -133,7 +145,7 @@ final class EnumCodecTest extends TestCase
     {
         self::assertSame(
             ['type' => 'integer', 'enum' => [1, 2]],
-            get_object_vars((new EnumCodec(Priority::class))->schema()->toObject()),
+            get_object_vars((new EnumCodec(Priority::class))->schema(Phases::ofCreate())->toObject()),
         );
     }
 
@@ -141,7 +153,7 @@ final class EnumCodecTest extends TestCase
     {
         self::assertSame(
             ['type' => 'string', 'enum' => ['light', 'dark']],
-            get_object_vars((new EnumCodec(Shade::class))->schema()->toObject()),
+            get_object_vars((new EnumCodec(Shade::class))->schema(Phases::ofCreate())->toObject()),
         );
     }
 
@@ -168,5 +180,21 @@ final class EnumCodecTest extends TestCase
         yield 'the backing value itself' => [1];
         yield 'a case of another enum' => [Shade::Light];
         yield 'null' => [null];
+    }
+
+    #[IgnoreDeprecations]
+    public function testDecodeWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(EnumCodec::class, 'decode'));
+
+        (new EnumCodec(Priority::class))->decode(1, Pointer::root());
+    }
+
+    #[IgnoreDeprecations]
+    public function testSchemaWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(EnumCodec::class, 'schema'));
+
+        (new EnumCodec(Priority::class))->schema();
     }
 }

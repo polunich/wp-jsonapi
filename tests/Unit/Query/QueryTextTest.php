@@ -37,6 +37,7 @@ use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\Schema\JsonType;
 use Polunich\WpJsonApi\Codec\Schema\Schema;
 use Polunich\WpJsonApi\Query\QueryText;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 use ReflectionClass;
 use stdClass;
 
@@ -85,7 +86,7 @@ final class QueryTextTest extends TestCase
 
     public function testAnArrayBecomesAListOfConvertedItemsWhereTheSchemaNamesItems(): void
     {
-        $schema = (new ListCodec(new IntegerCodec()))->schema();
+        $schema = (new ListCodec(new IntegerCodec()))->schema(Phases::ofQuery());
 
         self::assertSame([0 => 1, 1 => 2], QueryText::toWire(['1', '2'], $schema));
         self::assertSame([1 => 1, 3 => 2], QueryText::toWire([1 => '1', 3 => '2'], $schema));
@@ -95,10 +96,10 @@ final class QueryTextTest extends TestCase
     {
         $codec = new ObjectCodec(['min' => new IntegerCodec(), 'max' => new IntegerCodec()], ['min']);
 
-        $wire = QueryText::toWire(['min' => '10', 'max' => '50'], $codec->schema());
+        $wire = QueryText::toWire(['min' => '10', 'max' => '50'], $codec->schema(Phases::ofQuery()));
 
         self::assertEquals((object) ['min' => 10, 'max' => 50], $wire);
-        self::assertSame(['min' => 10, 'max' => 50], $codec->decode($wire, Pointer::root()));
+        self::assertSame(['min' => 10, 'max' => 50], $codec->decode($wire, Pointer::root(), Phases::ofQuery()));
     }
 
     public function testAMemberNoPropertyNamesStaysAsItIs(): void
@@ -113,17 +114,19 @@ final class QueryTextTest extends TestCase
 
     public function testEveryMemberIsReadByTheSchemaOfAdditionalProperties(): void
     {
-        $schema = (new MapCodec(new IntegerCodec()))->schema();
+        $schema = (new MapCodec(new IntegerCodec()))->schema(Phases::ofQuery());
 
         self::assertEquals((object) ['a' => 1, '7' => 2], QueryText::toWire(['a' => '1', 7 => '2'], $schema));
     }
 
     public function testABranchDescribesTheShapeWhereTheSchemaItselfDoesNot(): void
     {
-        $list = new Schema(anyOf: [new Schema(type: JsonType::Null), (new ListCodec(new IntegerCodec()))->schema()]);
+        $list = new Schema(
+            anyOf: [new Schema(type: JsonType::Null), (new ListCodec(new IntegerCodec()))->schema(Phases::ofQuery())],
+        );
         $variants = new Schema(oneOf: [
             new Schema(type: JsonType::String),
-            (new MapCodec(new IntegerCodec()))->schema(),
+            (new MapCodec(new IntegerCodec()))->schema(Phases::ofQuery()),
         ]);
 
         self::assertSame([1, 2], QueryText::toWire(['1', '2'], $list));
@@ -137,10 +140,13 @@ final class QueryTextTest extends TestCase
     {
         $codec = new NullableCodec(self::pets());
 
-        $wire = QueryText::toWire(['kind' => 'dog', 'goodBoy' => 'true'], $codec->schema());
+        $wire = QueryText::toWire(['kind' => 'dog', 'goodBoy' => 'true'], $codec->schema(Phases::ofQuery()));
 
         self::assertEquals((object) ['kind' => 'dog', 'goodBoy' => true], $wire);
-        self::assertSame(['kind' => 'dog', 'goodBoy' => true], $codec->decode($wire, Pointer::root()));
+        self::assertSame(
+            ['kind' => 'dog', 'goodBoy' => true],
+            $codec->decode($wire, Pointer::root(), Phases::ofQuery()),
+        );
     }
 
     /**
@@ -154,7 +160,14 @@ final class QueryTextTest extends TestCase
     {
         $codec = self::pets();
 
-        self::assertSame($decoded, $codec->decode(QueryText::toWire($query, $codec->schema()), Pointer::root()));
+        self::assertSame(
+            $decoded,
+            $codec->decode(
+                QueryText::toWire($query, $codec->schema(Phases::ofQuery())),
+                Pointer::root(),
+                Phases::ofQuery(),
+            ),
+        );
     }
 
     /**
@@ -171,7 +184,7 @@ final class QueryTextTest extends TestCase
      */
     public function testWithoutAVariantTheTextSpellsTheFirstReadsTheObject(): void
     {
-        $wire = QueryText::toWire(['kind' => 'fish', 'lives' => '9'], self::pets()->schema());
+        $wire = QueryText::toWire(['kind' => 'fish', 'lives' => '9'], self::pets()->schema(Phases::ofQuery()));
 
         self::assertEquals((object) ['kind' => 'fish', 'lives' => 9], $wire);
     }
@@ -183,8 +196,8 @@ final class QueryTextTest extends TestCase
     public function testAListOrAnObjectIsReadByHowTheClientWroteIt(): void
     {
         $schema = new Schema(anyOf: [
-            (new ListCodec(new IntegerCodec()))->schema(),
-            (new MapCodec(new IntegerCodec()))->schema(),
+            (new ListCodec(new IntegerCodec()))->schema(Phases::ofQuery()),
+            (new MapCodec(new IntegerCodec()))->schema(Phases::ofQuery()),
         ]);
 
         self::assertSame([1, 2], QueryText::toWire(['1', '2'], $schema));
@@ -202,25 +215,31 @@ final class QueryTextTest extends TestCase
      */
     public static function shapes(): iterable
     {
-        $integers = (new ListCodec(new IntegerCodec()))->schema();
+        $integers = (new ListCodec(new IntegerCodec()))->schema(Phases::ofQuery());
 
-        yield 'text' => [(new IntegerCodec())->schema(), QueryText::SCALAR];
+        yield 'text' => [(new IntegerCodec())->schema(Phases::ofQuery()), QueryText::SCALAR];
         yield 'a union of text' => [
             new Schema(anyOf: [new Schema(type: JsonType::String), new Schema(type: JsonType::Null)]),
             QueryText::SCALAR,
         ];
-        yield 'an object of text' => [(new ObjectCodec(['min' => new IntegerCodec()]))->schema(), QueryText::OBJECT];
-        yield 'a map of text' => [(new MapCodec(new IntegerCodec()))->schema(), QueryText::OBJECT];
-        yield 'a union of objects of text' => [self::pets()->schema(), QueryText::OBJECT];
-        yield 'a nullable union of objects of text' => [(new NullableCodec(self::pets()))->schema(), QueryText::OBJECT];
+        yield 'an object of text' => [
+            (new ObjectCodec(['min' => new IntegerCodec()]))->schema(Phases::ofQuery()),
+            QueryText::OBJECT,
+        ];
+        yield 'a map of text' => [(new MapCodec(new IntegerCodec()))->schema(Phases::ofQuery()), QueryText::OBJECT];
+        yield 'a union of objects of text' => [self::pets()->schema(Phases::ofQuery()), QueryText::OBJECT];
+        yield 'a nullable union of objects of text' => [
+            (new NullableCodec(self::pets()))->schema(Phases::ofQuery()),
+            QueryText::OBJECT,
+        ];
         yield 'a list' => [$integers, QueryText::NESTED];
         yield 'a nullable list' => [$integers->orNull(), QueryText::NESTED];
         yield 'an object with a list' => [
-            (new ObjectCodec(['ids' => new ListCodec(new IntegerCodec())]))->schema(),
+            (new ObjectCodec(['ids' => new ListCodec(new IntegerCodec())]))->schema(Phases::ofQuery()),
             QueryText::NESTED,
         ];
         yield 'a map of objects' => [
-            (new MapCodec(new ObjectCodec(['min' => new IntegerCodec()])))->schema(),
+            (new MapCodec(new ObjectCodec(['min' => new IntegerCodec()])))->schema(Phases::ofQuery()),
             QueryText::NESTED,
         ];
     }

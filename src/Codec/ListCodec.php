@@ -59,8 +59,11 @@ final readonly class ListCodec implements Codec
      * @return list<T>
      */
     #[Override]
-    public function decode(mixed $input, Pointer $pointer): array
+    public function decode(mixed $input, Pointer $pointer, ?VisibilityFilter $visibilityFilter = null): array
     {
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'decode');
+        $filter = $visibilityFilter ?? FilteredCall::defaultDecodeFilter();
+
         if (!is_array($input) || !array_is_list($input)) {
             throw new DecodeException([
                 ViolationCode::InvalidType->at($pointer, JsonType::Array->value),
@@ -72,7 +75,7 @@ final readonly class ListCodec implements Codec
 
         foreach ($input as $index => $item) {
             try {
-                $values[] = $this->items->decode($item, $pointer->descend((string) $index));
+                $values[] = FilteredCall::decode($this->items, $item, $pointer->descend((string) $index), $filter);
             } catch (DecodeException $exception) {
                 foreach ($exception->violations() as $violation) {
                     $violations[] = $violation;
@@ -113,11 +116,14 @@ final readonly class ListCodec implements Codec
     }
 
     #[Override]
-    public function schema(): Schema
+    public function schema(?VisibilityFilter $visibilityFilter = null): Schema
     {
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'schema');
+        $filter = $visibilityFilter ?? FilteredCall::defaultSchemaFilter();
+
         return new Schema(
             type: JsonType::Array,
-            items: $this->items->schema(),
+            items: FilteredCall::schema($this->items, $filter),
             minItems: $this->minItems,
             maxItems: $this->maxItems,
         );

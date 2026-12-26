@@ -29,6 +29,7 @@ use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\Schema\Schema;
 use Polunich\WpJsonApi\Codec\SegmentCodec;
 use Polunich\WpJsonApi\Codec\Violation;
+use Polunich\WpJsonApi\Codec\VisibilityFilter;
 
 /**
  * a string codec that reports whatever schema and segment pattern it is given,
@@ -45,7 +46,7 @@ final readonly class DescribedCodec implements SegmentCodec
     public function __construct(private Schema $schema, private string $segmentPattern = '[^/]+') {}
 
     #[Override]
-    public function decode(mixed $input, Pointer $pointer): string
+    public function decode(mixed $input, Pointer $pointer, ?VisibilityFilter $visibilityFilter = null): string
     {
         if (!is_string($input)) {
             throw new DecodeException([new Violation($pointer, 'invalid_type', ['expected' => 'string'])]);
@@ -65,7 +66,7 @@ final readonly class DescribedCodec implements SegmentCodec
     }
 
     #[Override]
-    public function schema(): Schema
+    public function schema(?VisibilityFilter $visibilityFilter = null): Schema
     {
         return $this->schema;
     }

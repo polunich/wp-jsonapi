@@ -188,6 +188,7 @@
                                     "name",
                                     "description",
                                     "listedAt",
+                                    "status",
                                     "owner",
                                     "orders"
                                 ]
@@ -454,6 +455,7 @@
                                     "name",
                                     "description",
                                     "listedAt",
+                                    "status",
                                     "owner",
                                     "orders"
                                 ]
@@ -786,6 +788,7 @@
                                     "name",
                                     "description",
                                     "listedAt",
+                                    "status",
                                     "owner",
                                     "orders"
                                 ]
@@ -1065,6 +1068,7 @@
                                     "name",
                                     "description",
                                     "listedAt",
+                                    "status",
                                     "owner",
                                     "orders"
                                 ]
@@ -5737,6 +5741,7 @@
                                     "name",
                                     "description",
                                     "listedAt",
+                                    "status",
                                     "owner",
                                     "orders"
                                 ]
@@ -6018,6 +6023,7 @@
                                     "name",
                                     "description",
                                     "listedAt",
+                                    "status",
                                     "owner",
                                     "orders"
                                 ]
@@ -6405,6 +6411,7 @@
                                     "name",
                                     "description",
                                     "listedAt",
+                                    "status",
                                     "owner",
                                     "orders"
                                 ]
@@ -6712,6 +6719,7 @@
                                     "name",
                                     "description",
                                     "listedAt",
+                                    "status",
                                     "owner",
                                     "orders"
                                 ]
@@ -7931,6 +7939,7 @@
                                     "name",
                                     "description",
                                     "listedAt",
+                                    "status",
                                     "owner",
                                     "orders"
                                 ]
@@ -8236,6 +8245,7 @@
                                     "name",
                                     "description",
                                     "listedAt",
+                                    "status",
                                     "owner",
                                     "orders"
                                 ]
@@ -8736,6 +8746,38 @@
                             "listedAt": {
                                 "type": "string",
                                 "format": "date-time"
+                            },
+                            "status": {
+                                "oneOf": [
+                                    {
+                                        "type": "object",
+                                        "properties": {
+                                            "state": {
+                                                "type": "string",
+                                                "const": "available"
+                                            }
+                                        },
+                                        "required": [
+                                            "state"
+                                        ],
+                                        "additionalProperties": false
+                                    },
+                                    {
+                                        "type": "object",
+                                        "properties": {
+                                            "state": {
+                                                "type": "string",
+                                                "const": "adopted"
+                                            }
+                                        },
+                                        "required": [
+                                            "state"
+                                        ],
+                                        "additionalProperties": false,
+                                        "readOnly": true
+                                    }
+                                ],
+                                "description": "whether the pet waits for an owner"
                             }
                         },
                         "additionalProperties": false,
@@ -9082,6 +9124,24 @@
                                     "listedAt": {
                                         "type": "string",
                                         "format": "date-time"
+                                    },
+                                    "status": {
+                                        "oneOf": [
+                                            {
+                                                "type": "object",
+                                                "properties": {
+                                                    "state": {
+                                                        "type": "string",
+                                                        "const": "available"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "state"
+                                                ],
+                                                "additionalProperties": false
+                                            }
+                                        ],
+                                        "description": "whether the pet waits for an owner"
                                     }
                                 },
                                 "required": [
@@ -9234,6 +9294,24 @@
                                     "listedAt": {
                                         "type": "string",
                                         "format": "date-time"
+                                    },
+                                    "status": {
+                                        "oneOf": [
+                                            {
+                                                "type": "object",
+                                                "properties": {
+                                                    "state": {
+                                                        "type": "string",
+                                                        "const": "available"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "state"
+                                                ],
+                                                "additionalProperties": false
+                                            }
+                                        ],
+                                        "description": "whether the pet waits for an owner"
                                     }
                                 },
                                 "additionalProperties": false,
@@ -9418,6 +9496,24 @@
                             "listedAt": {
                                 "type": "string",
                                 "format": "date-time"
+                            },
+                            "status": {
+                                "oneOf": [
+                                    {
+                                        "type": "object",
+                                        "properties": {
+                                            "state": {
+                                                "type": "string",
+                                                "const": "available"
+                                            }
+                                        },
+                                        "required": [
+                                            "state"
+                                        ],
+                                        "additionalProperties": false
+                                    }
+                                ],
+                                "description": "whether the pet waits for an owner"
                             }
                         },
                         "required": [
@@ -9546,6 +9642,24 @@
                             "listedAt": {
                                 "type": "string",
                                 "format": "date-time"
+                            },
+                            "status": {
+                                "oneOf": [
+                                    {
+                                        "type": "object",
+                                        "properties": {
+                                            "state": {
+                                                "type": "string",
+                                                "const": "available"
+                                            }
+                                        },
+                                        "required": [
+                                            "state"
+                                        ],
+                                        "additionalProperties": false
+                                    }
+                                ],
+                                "description": "whether the pet waits for an owner"
                             }
                         },
                         "additionalProperties": false,

@@ -25,14 +25,20 @@ namespace Polunich\WpJsonApi\Tests\Unit\Codec;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\Codec;
 use Polunich\WpJsonApi\Codec\DecodeException;
+use Polunich\WpJsonApi\Codec\FilteredCall;
 use Polunich\WpJsonApi\Codec\IntegerCodec;
+use Polunich\WpJsonApi\Codec\Lifecycle;
 use Polunich\WpJsonApi\Codec\MapCodec;
+use Polunich\WpJsonApi\Codec\ObjectCodec;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\StringCodec;
 use Polunich\WpJsonApi\Codec\Violation;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\FilterDeprecations;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 
 /**
  * @internal
@@ -44,14 +50,17 @@ final class MapCodecTest extends TestCase
     {
         $codec = new MapCodec(new IntegerCodec());
 
-        $decoded = $codec->decode(self::wire('{"a":1,"b":2}'), Pointer::root());
+        $decoded = $codec->decode(self::wire('{"a":1,"b":2}'), Pointer::root(), Phases::ofCreate());
 
         self::assertSame(['a' => 1, 'b' => 2], $decoded);
     }
 
     public function testAnEmptyObjectIsDecodedAsAnEmptyArray(): void
     {
-        self::assertSame([], (new MapCodec(new StringCodec()))->decode(self::wire('{}'), Pointer::root()));
+        self::assertSame(
+            [],
+            (new MapCodec(new StringCodec()))->decode(self::wire('{}'), Pointer::root(), Phases::ofCreate()),
+        );
     }
 
     #[DataProvider('valuesThatAreNoJsonObject')]
@@ -83,7 +92,7 @@ final class MapCodecTest extends TestCase
     {
         $codec = new MapCodec(new StringCodec());
 
-        $decoded = $codec->decode(self::wire('{"0":"x"}'), Pointer::root());
+        $decoded = $codec->decode(self::wire('{"0":"x"}'), Pointer::root(), Phases::ofCreate());
 
         self::assertSame([0], array_keys($decoded));
         self::assertSame(['x'], array_values($decoded));
@@ -115,7 +124,9 @@ final class MapCodecTest extends TestCase
     {
         self::assertSame(
             '{"type":"object","additionalProperties":{"type":"integer","minimum":0,"maximum":10}}',
-            json_encode((new MapCodec(new IntegerCodec(minimum: 0, maximum: 10)))->schema()->toObject()),
+            json_encode(
+                (new MapCodec(new IntegerCodec(minimum: 0, maximum: 10)))->schema(Phases::ofCreate())->toObject(),
+            ),
         );
     }
 
@@ -147,6 +158,29 @@ final class MapCodecTest extends TestCase
         (new MapCodec(new IntegerCodec()))->encode(['a' => 'x']);
     }
 
+    /**
+     * a value is a member of the object the map decodes,
+     * so it is decoded and described in the nested phases,
+     * as a member of an `ObjectCodec` is
+     */
+    public function testTheValuesAreDecodedAndDescribedInTheNestedPhases(): void
+    {
+        $codec = new MapCodec(new ObjectCodec(
+            ['name' => new StringCodec()],
+            visibility: ['name' => [Lifecycle::Create, Lifecycle::Read]],
+        ));
+
+        self::assertSame(
+            ['rex' => ['name' => 'Rex']],
+            $codec->decode(self::wire('{"rex":{"name":"Rex"}}'), Pointer::root(), Phases::ofUpdate()),
+        );
+        self::assertSame(
+            '{"type":"object","additionalProperties":{"type":"object","properties":{"name":{"type":"string"}},'
+            . '"additionalProperties":false}}',
+            json_encode($codec->schema(Phases::ofUpdate())->toObject()),
+        );
+    }
+
     private static function wire(string $json): mixed
     {
         return json_decode($json, false, flags: JSON_THROW_ON_ERROR);
@@ -160,11 +194,27 @@ final class MapCodecTest extends TestCase
     private static function violations(Codec $codec, mixed $input): array
     {
         try {
-            $codec->decode($input, Pointer::root());
+            FilteredCall::decode($codec, $input, Pointer::root(), Phases::ofCreate());
         } catch (DecodeException $exception) {
             return $exception->violations();
         }
 
         self::fail('the codec accepted the value');
+    }
+
+    #[IgnoreDeprecations]
+    public function testDecodeWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(MapCodec::class, 'decode'));
+
+        (new MapCodec(new IntegerCodec()))->decode(self::wire('{"a":1}'), Pointer::root());
+    }
+
+    #[IgnoreDeprecations]
+    public function testSchemaWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(MapCodec::class, 'schema'));
+
+        (new MapCodec(new IntegerCodec()))->schema();
     }
 }

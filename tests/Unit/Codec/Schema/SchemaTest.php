@@ -25,10 +25,14 @@ namespace Polunich\WpJsonApi\Tests\Unit\Codec\Schema;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
+use Polunich\WpJsonApi\Codec\Lifecycle;
 use Polunich\WpJsonApi\Codec\Schema\Format;
 use Polunich\WpJsonApi\Codec\Schema\JsonType;
 use Polunich\WpJsonApi\Codec\Schema\Schema;
+use Polunich\WpJsonApi\Codec\VisibilityFilter;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 use stdClass;
 
 /**
@@ -405,8 +409,11 @@ final class SchemaTest extends TestCase
         ];
     }
 
+    #[IgnoreDeprecations]
     public function testForRequestLeavesOutTheReadOnlyMembersAndForResponseTheWriteOnlyOnes(): void
     {
+        $this->expectUserDeprecationMessage(self::deprecatedView('forRequest'));
+        $this->expectUserDeprecationMessage(self::deprecatedView('forResponse'));
         $schema = self::directed(new Schema(type: JsonType::String));
 
         self::assertSame(
@@ -425,8 +432,11 @@ final class SchemaTest extends TestCase
      * the members of one direction are left out wherever an object may stand
      */
     #[DataProvider('placesOfAnObject')]
+    #[IgnoreDeprecations]
     public function testTheViewsReachEverySubschema(Schema $schema, string $request, string $response): void
     {
+        $this->expectUserDeprecationMessage(self::deprecatedView('forRequest'));
+        $this->expectUserDeprecationMessage(self::deprecatedView('forResponse'));
         self::assertSame($request, json_encode($schema->forRequest()->toObject()));
         self::assertSame($response, json_encode($schema->forResponse()->toObject()));
     }
@@ -490,8 +500,11 @@ final class SchemaTest extends TestCase
         ];
     }
 
+    #[IgnoreDeprecations]
     public function testASchemaWithoutMembersOfOneDirectionIsTheSameInBothViews(): void
     {
+        $this->expectUserDeprecationMessage(self::deprecatedView('forRequest'));
+        $this->expectUserDeprecationMessage(self::deprecatedView('forResponse'));
         $schema = new Schema(
             type: JsonType::Object,
             properties: ['day' => new Schema(type: JsonType::String, minLength: 1)],
@@ -503,6 +516,62 @@ final class SchemaTest extends TestCase
 
         self::assertSame(json_encode($schema->toObject()), json_encode($schema->forRequest()->toObject()));
         self::assertSame(json_encode($schema->toObject()), json_encode($schema->forResponse()->toObject()));
+    }
+
+    /**
+     * the contract of 1.x leaves the members a codec marks
+     * out of the direction they do not travel,
+     * a response for `Read` alone and a request for the phases without `Read`
+     */
+    #[IgnoreDeprecations]
+    public function testTheDirectionOfAFilterLeavesOutTheMembersOfTheOtherDirection(): void
+    {
+        $this->expectUserDeprecationMessage(
+            'Since polunich/wp-jsonapi 1.4.0: a codec marks a member of its schema readOnly or writeOnly, which'
+            . ' leaves the member out of the contract of a request or of a response, and 2.0 keeps it; declare the'
+            . ' visibility of the member on its ObjectCodec instead',
+        );
+        $schema = self::directed(new Schema(type: JsonType::String));
+
+        self::assertSame(
+            '{"type":"object","properties":{"secret":{"type":"string","writeOnly":true},"day":{"type":"string"}},'
+            . '"required":["secret","day"],"additionalProperties":false,"description":"a schedule"}',
+            json_encode($schema->directedBy(Phases::ofQuery())->toObject()),
+        );
+        self::assertSame(
+            '{"type":"object","properties":{"version":{"type":"integer","readOnly":true},"day":{"type":"string"}},'
+            . '"required":["version","day"],"additionalProperties":false,"description":"a schedule"}',
+            json_encode($schema->directedBy(Phases::ofRead())->toObject()),
+        );
+    }
+
+    public function testAFilterOfBothDirectionsKeepsEveryMember(): void
+    {
+        $schema = self::directed(new Schema(type: JsonType::String));
+
+        self::assertEquals($schema, $schema->directedBy(VisibilityFilter::anyOf(Lifecycle::Read, Lifecycle::Update)));
+    }
+
+    /**
+     * a built-in codec writes no member of the other direction,
+     * so its schema passes without a notice
+     */
+    public function testASchemaWithoutMembersOfOneDirectionIsDirectedAsItIs(): void
+    {
+        $schema = new Schema(type: JsonType::Object, properties: ['day' => new Schema(type: JsonType::String)]);
+
+        self::assertEquals($schema, $schema->directedBy(Phases::ofCreate()));
+        self::assertEquals($schema, $schema->directedBy(Phases::ofRead()));
+    }
+
+    /**
+     * @return non-empty-string
+     */
+    private static function deprecatedView(string $method): string
+    {
+        return 'Since polunich/wp-jsonapi 1.4.0: ' . Schema::class . '::' . $method . '() is deprecated, and 2.0'
+            . ' removes it; pass the ' . VisibilityFilter::class . ' of the phases the value is for to the schema()'
+            . ' of its codec';
     }
 
     /**

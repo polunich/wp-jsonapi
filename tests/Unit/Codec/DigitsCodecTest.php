@@ -25,11 +25,14 @@ namespace Polunich\WpJsonApi\Tests\Unit\Codec;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\DecodeException;
 use Polunich\WpJsonApi\Codec\DigitsCodec;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\Violation;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\FilterDeprecations;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 
 /**
  * @internal
@@ -42,7 +45,7 @@ final class DigitsCodecTest extends TestCase
     #[DataProvider('numbers')]
     public function testANumberIsDecodedAsTheSameString(string $input): void
     {
-        self::assertSame($input, (new DigitsCodec())->decode($input, Pointer::root()));
+        self::assertSame($input, (new DigitsCodec())->decode($input, Pointer::root(), Phases::ofCreate()));
     }
 
     /**
@@ -111,7 +114,7 @@ final class DigitsCodecTest extends TestCase
     {
         self::assertSame(
             ['type' => 'string', 'pattern' => self::PATTERN],
-            get_object_vars((new DigitsCodec())->schema()->toObject()),
+            get_object_vars((new DigitsCodec())->schema(Phases::ofCreate())->toObject()),
         );
     }
 
@@ -164,11 +167,27 @@ final class DigitsCodecTest extends TestCase
     private static function violation(mixed $input): Violation
     {
         try {
-            (new DigitsCodec())->decode($input, Pointer::root());
+            (new DigitsCodec())->decode($input, Pointer::root(), Phases::ofCreate());
         } catch (DecodeException $exception) {
             return $exception->violations()[0];
         }
 
         self::fail('the codec accepted the value');
+    }
+
+    #[IgnoreDeprecations]
+    public function testDecodeWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(DigitsCodec::class, 'decode'));
+
+        (new DigitsCodec())->decode('42', Pointer::root());
+    }
+
+    #[IgnoreDeprecations]
+    public function testSchemaWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(DigitsCodec::class, 'schema'));
+
+        (new DigitsCodec())->schema();
     }
 }

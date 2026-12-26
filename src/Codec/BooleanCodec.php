@@ -33,8 +33,10 @@ use Polunich\WpJsonApi\Codec\Schema\Schema;
 final readonly class BooleanCodec implements Codec
 {
     #[Override]
-    public function decode(mixed $input, Pointer $pointer): bool
+    public function decode(mixed $input, Pointer $pointer, ?VisibilityFilter $visibilityFilter = null): bool
     {
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'decode');
+
         if (!is_bool($input)) {
             throw new DecodeException([
                 ViolationCode::InvalidType->at($pointer, JsonType::Boolean->value),
@@ -55,8 +57,10 @@ final readonly class BooleanCodec implements Codec
     }
 
     #[Override]
-    public function schema(): Schema
+    public function schema(?VisibilityFilter $visibilityFilter = null): Schema
     {
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'schema');
+
         return new Schema(type: JsonType::Boolean);
     }
 }

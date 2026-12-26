@@ -32,6 +32,7 @@ use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\Schema\Schema;
 use Polunich\WpJsonApi\Codec\SegmentCodec;
 use Polunich\WpJsonApi\Codec\StringCodec;
+use Polunich\WpJsonApi\Codec\VisibilityFilter;
 use Polunich\WpJsonApi\Execution\ExecutionContext;
 use Polunich\WpJsonApi\Execution\Paginator;
 use Polunich\WpJsonApi\Execution\Result\Page;
@@ -1401,9 +1402,9 @@ final class PaginatorTest extends TestCase
             }
 
             #[Override]
-            public function decode(mixed $input, Pointer $pointer): string
+            public function decode(mixed $input, Pointer $pointer, ?VisibilityFilter $visibilityFilter = null): string
             {
-                return $this->strings->decode($input, $pointer);
+                return $this->strings->decode($input, $pointer, $visibilityFilter);
             }
 
             #[Override]
@@ -1413,9 +1414,9 @@ final class PaginatorTest extends TestCase
             }
 
             #[Override]
-            public function schema(): Schema
+            public function schema(?VisibilityFilter $visibilityFilter = null): Schema
             {
-                return $this->strings->schema();
+                return $this->strings->schema($visibilityFilter);
             }
 
             #[Override]

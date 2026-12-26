@@ -243,6 +243,40 @@ final class ModuleDependencyRulesTest extends PHPStanTestCase
     }
 
     /**
+     * the analysis cannot guard its own ignore list,
+     * here as in `phpstan.neon.dist`:
+     * the test pins the settings that would hide an error past the list
+     * and, comments aside, the exact entries
+     */
+    public function testTheCoreConfigurationIgnoresOnlyTheFilterPassedToACodec(): void
+    {
+        $configuration = file_get_contents(dirname(__DIR__, 2) . '/phpstan-core.neon.dist');
+        self::assertIsString($configuration);
+        $settings = preg_replace('/^[ \t]*#.*\n/m', '', $configuration);
+        self::assertIsString($settings);
+        self::assertDoesNotMatchRegularExpression('/^\s*excludePaths:/m', $settings);
+        self::assertDoesNotMatchRegularExpression('/^\s*reportUnmatchedIgnoredErrors:/m', $settings);
+
+        if (preg_match('/^    ignoreErrors:\n((?:        .*\n|\n)*)/m', $settings, $ignoreErrors) !== 1) {
+            self::fail('phpstan-core.neon.dist sets no ignoreErrors');
+        }
+
+        self::assertSame(
+            [
+                '        -',
+                '            identifier: arguments.count',
+                '            path: src/Codec/FilteredCall.php',
+            ],
+            array_values(array_filter(
+                explode("\n", $ignoreErrors[1]),
+                static function (string $line): bool {
+                    return $line !== '';
+                },
+            )),
+        );
+    }
+
+    /**
      * @return list<string>
      */
     private static function coreModules(): array

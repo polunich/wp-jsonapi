@@ -42,8 +42,13 @@ final readonly class DateCodec implements Codec
     private const PATTERN = '/^(\d{4})-(\d{2})-(\d{2})$/D';
 
     #[Override]
-    public function decode(mixed $input, Pointer $pointer): DateTimeImmutable
-    {
+    public function decode(
+        mixed $input,
+        Pointer $pointer,
+        ?VisibilityFilter $visibilityFilter = null,
+    ): DateTimeImmutable {
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'decode');
+
         if (!is_string($input)) {
             throw new DecodeException([
                 ViolationCode::InvalidType->at($pointer, JsonType::String->value),
@@ -84,8 +89,10 @@ final readonly class DateCodec implements Codec
     }
 
     #[Override]
-    public function schema(): Schema
+    public function schema(?VisibilityFilter $visibilityFilter = null): Schema
     {
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'schema');
+
         return new Schema(type: JsonType::String, format: Format::Date);
     }
 }

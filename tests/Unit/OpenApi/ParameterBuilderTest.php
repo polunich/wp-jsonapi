@@ -31,6 +31,7 @@ use Polunich\WpJsonApi\Codec\Codec;
 use Polunich\WpJsonApi\Codec\ConstCodec;
 use Polunich\WpJsonApi\Codec\DigitsCodec;
 use Polunich\WpJsonApi\Codec\IntegerCodec;
+use Polunich\WpJsonApi\Codec\Lifecycle;
 use Polunich\WpJsonApi\Codec\ListCodec;
 use Polunich\WpJsonApi\Codec\ObjectCodec;
 use Polunich\WpJsonApi\Codec\OneOfCodec;
@@ -63,6 +64,7 @@ use Polunich\WpJsonApi\Parsing\SortParser;
 use Polunich\WpJsonApi\Query\NamingPolicy;
 use Polunich\WpJsonApi\Query\Pagination\Strategy;
 use Polunich\WpJsonApi\Query\Sort\Sort;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 use Polunich\WpJsonApi\Tests\Fixtures\Metadata\Samples;
 use ReflectionClass;
 use stdClass;
@@ -940,11 +942,11 @@ final class ParameterBuilderTest extends TestCase
         );
         self::assertSame(['@not', '@eq', '@in'], self::members($schemas['pets.id.condition'], 'properties'));
         self::assertEquals(
-            (new DigitsCodec())->schema()->toObject(),
+            (new DigitsCodec())->schema(Phases::ofQuery())->toObject(),
             self::at($schemas['pets.id.condition'], 'properties', '@eq'),
         );
         self::assertEquals(
-            (new UuidCodec())->schema()->toObject(),
+            (new UuidCodec())->schema(Phases::ofQuery())->toObject(),
             self::at($schemas['customers.id.condition'], 'properties', '@eq'),
         );
         self::assertSame(
@@ -1218,20 +1220,94 @@ final class ParameterBuilderTest extends TestCase
         self::assertSame(['name', 'in', 'description', 'schema'], array_keys($parameters[1]));
     }
 
-    public function testAParameterOfObjectShapeIsDescribedWithoutItsReadOnlyMembers(): void
+    /**
+     * the endpoint is a GET, which is read as a query,
+     * and `max` is visible in a create and in `Read`
+     */
+    public function testAParameterOfObjectShapeIsDescribedWithoutTheMembersItsPhaseDoesNotAdmit(): void
     {
         $codec = new ObjectCodec(
             ['min' => new IntegerCodec(minimum: 0, maximum: 9), 'max' => new IntegerCodec(minimum: 0, maximum: 9)],
-            readOnly: ['max'],
+            visibility: ['max' => [Lifecycle::Create, Lifecycle::Read]],
         );
 
         $parameter = (new ParameterBuilder(self::petstore()))->endpointParameters(
             self::endpoint([new QueryParameterMetadata('priceRange', $codec, false)]),
         )[0];
 
-        self::assertEquals($codec->schema()->forRequest()->toObject(), $parameter['schema']);
         self::assertSame('{"type":"object","properties":{"min":{"type":"integer","minimum":0,"maximum":9}},'
             . '"additionalProperties":false}', json_encode($parameter['schema']));
+    }
+
+    /**
+     * `ageRange` is described in the phase of the operation of its route,
+     * and `max` is visible in another phase
+     *
+     * @param list<Lifecycle> $visibility of `max`
+     */
+    #[DataProvider('routeParametersOfAnotherPhase')]
+    public function testAParameterOfARouteIsDescribedInThePhaseOfItsOperation(
+        OperationKind $kind,
+        array $visibility,
+    ): void {
+        $ageRange = new ObjectCodec(
+            ['min' => new IntegerCodec(minimum: 0, maximum: 30), 'max' => new IntegerCodec(minimum: 0, maximum: 30)],
+            visibility: ['max' => $visibility],
+        );
+        $builder = new ParameterBuilder(self::api([Samples::resource(
+            'pets',
+            capabilities: [Capability::CollectionReader, Capability::ResourceUpdater],
+            queryParameters: [$kind->value => [new QueryParameterMetadata('ageRange', $ageRange, false)]],
+        )]));
+
+        $declared = $builder->parameters($kind, 'pets')[0];
+
+        self::assertSame('ageRange', $declared['name'] ?? null);
+        self::assertSame(
+            '{"type":"object","properties":{"min":{"type":"integer","minimum":0,"maximum":30}},'
+            . '"additionalProperties":false}',
+            json_encode($declared['schema'] ?? null),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{OperationKind, list<Lifecycle>}>
+     */
+    public static function routeParametersOfAnotherPhase(): iterable
+    {
+        yield 'a fetch of the collection, which is a query' => [
+            OperationKind::FetchCollection,
+            [Lifecycle::Create, Lifecycle::Read],
+        ];
+        yield 'an update of the resource' => [OperationKind::UpdateResource, [Lifecycle::Query, Lifecycle::Read]];
+    }
+
+    /**
+     * a condition is read as a query,
+     * and `weight` is visible in a create and in `Read`
+     */
+    public function testTheOperandOfAConditionIsDescribedInThePhaseOfAQuery(): void
+    {
+        $dimensions = new ObjectCodec(
+            [
+                'height' => new IntegerCodec(minimum: 1, maximum: 120),
+                'weight' => new IntegerCodec(minimum: 1, maximum: 120),
+            ],
+            visibility: ['weight' => [Lifecycle::Create, Lifecycle::Read]],
+        );
+        $builder = new ParameterBuilder(self::api([Samples::resource(
+            'pets',
+            [Samples::attribute('dimensions', $dimensions, operators: ['@eq'])],
+            capabilities: [Capability::CollectionReader],
+        )]));
+
+        $condition = $builder->schemas()['pets.dimensions.condition'] ?? null;
+
+        self::assertSame(
+            '{"type":"object","properties":{"height":{"type":"integer","minimum":1,"maximum":120}},'
+            . '"additionalProperties":false}',
+            json_encode(self::at($condition, 'properties', '@eq')),
+        );
     }
 
     /**

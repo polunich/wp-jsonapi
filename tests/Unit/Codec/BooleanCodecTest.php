@@ -25,11 +25,14 @@ namespace Polunich\WpJsonApi\Tests\Unit\Codec;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
 use Polunich\WpJsonApi\Codec\BooleanCodec;
 use Polunich\WpJsonApi\Codec\DecodeException;
 use Polunich\WpJsonApi\Codec\Pointer;
 use Polunich\WpJsonApi\Codec\Schema\JsonType;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\FilterDeprecations;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 
 /**
  * @internal
@@ -41,15 +44,15 @@ final class BooleanCodecTest extends TestCase
     {
         $codec = new BooleanCodec();
 
-        self::assertTrue($codec->decode(true, Pointer::root()));
-        self::assertFalse($codec->decode(false, Pointer::root()));
+        self::assertTrue($codec->decode(true, Pointer::root(), Phases::ofCreate()));
+        self::assertFalse($codec->decode(false, Pointer::root(), Phases::ofCreate()));
     }
 
     #[DataProvider('valuesThatAreNoBoolean')]
     public function testAValueOfAnotherTypeIsRefused(mixed $input): void
     {
         try {
-            (new BooleanCodec())->decode($input, Pointer::root());
+            (new BooleanCodec())->decode($input, Pointer::root(), Phases::ofCreate());
         } catch (DecodeException $exception) {
             $violation = $exception->violations()[0];
 
@@ -79,7 +82,10 @@ final class BooleanCodecTest extends TestCase
 
     public function testTheSchemaNamesTheBooleanType(): void
     {
-        self::assertSame(['type' => 'boolean'], get_object_vars((new BooleanCodec())->schema()->toObject()));
+        self::assertSame(
+            ['type' => 'boolean'],
+            get_object_vars((new BooleanCodec())->schema(Phases::ofCreate())->toObject()),
+        );
     }
 
     public function testEncodeReturnsTheBoolean(): void
@@ -94,5 +100,21 @@ final class BooleanCodecTest extends TestCase
         $this->expectExceptionMessage('the value must be a boolean');
 
         (new BooleanCodec())->encode(1);
+    }
+
+    #[IgnoreDeprecations]
+    public function testDecodeWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(BooleanCodec::class, 'decode'));
+
+        (new BooleanCodec())->decode(true, Pointer::root());
+    }
+
+    #[IgnoreDeprecations]
+    public function testSchemaWithoutAFilterIsDeprecated(): void
+    {
+        $this->expectUserDeprecationMessage(FilterDeprecations::ofCall(BooleanCodec::class, 'schema'));
+
+        (new BooleanCodec())->schema();
     }
 }

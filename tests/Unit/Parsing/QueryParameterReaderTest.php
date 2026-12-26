@@ -32,6 +32,7 @@ use Polunich\WpJsonApi\Error\JsonApiException;
 use Polunich\WpJsonApi\Error\StatusSelector;
 use Polunich\WpJsonApi\Metadata\QueryParameterMetadata;
 use Polunich\WpJsonApi\Parsing\QueryParameterReader;
+use Polunich\WpJsonApi\Tests\Fixtures\Codec\Phases;
 use ReflectionClass;
 
 /**
@@ -57,6 +58,7 @@ final class QueryParameterReaderTest extends TestCase
             ['priceRange' => ['min' => '10', 'max' => '50'], 'nearBy' => 'park', 'other' => 'x'],
             self::declared(),
             $errors,
+            Phases::ofQuery(),
         );
 
         self::assertNull($errors->exception());
@@ -69,7 +71,12 @@ final class QueryParameterReaderTest extends TestCase
     {
         $errors = new ErrorList(new StatusSelector());
 
-        $values = QueryParameterReader::read(['priceRange' => ['min' => '1']], self::declared(), $errors);
+        $values = QueryParameterReader::read(
+            ['priceRange' => ['min' => '1']],
+            self::declared(),
+            $errors,
+            Phases::ofQuery(),
+        );
 
         self::assertNull($errors->exception());
         self::assertFalse($values->has('nearBy'));
@@ -82,7 +89,7 @@ final class QueryParameterReaderTest extends TestCase
         QueryParameterReader::read(['priceRange' => ['min' => 'ten']], [
             new QueryParameterMetadata('placedAfter', new StringCodec(), true),
             ...self::declared(),
-        ], $errors);
+        ], $errors, Phases::ofQuery());
 
         $exception = $errors->exception();
 

@@ -45,8 +45,10 @@ final readonly class DigitsCodec implements SegmentCodec
     private const PATTERN = '/' . self::SCHEMA_PATTERN . '/D';
 
     #[Override]
-    public function decode(mixed $input, Pointer $pointer): string
+    public function decode(mixed $input, Pointer $pointer, ?VisibilityFilter $visibilityFilter = null): string
     {
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'decode');
+
         if (!is_string($input)) {
             throw new DecodeException([
                 ViolationCode::InvalidType->at($pointer, JsonType::String->value),
@@ -73,8 +75,10 @@ final readonly class DigitsCodec implements SegmentCodec
     }
 
     #[Override]
-    public function schema(): Schema
+    public function schema(?VisibilityFilter $visibilityFilter = null): Schema
     {
+        FilteredCall::reportCallWithoutFilter($visibilityFilter, self::class, 'schema');
+
         return new Schema(type: JsonType::String, pattern: self::SCHEMA_PATTERN);
     }
 
